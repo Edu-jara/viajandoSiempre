@@ -71,9 +71,71 @@ const crearPinAvatar = (participante, esActivo) => {
     });
 };
 
+const crearPinPuntoBase = (punto) => {
+    const esHospedaje = punto.tipo === 'hospedaje';
+    const color = esHospedaje ? '#38bdf8' : '#f59e0b';
+    const simbolo = esHospedaje ? '🏠' : '📍';
+
+    return L.divIcon({
+        className: 'custom-punto-pin',
+        html: `
+            <div style="
+                width: 34px;
+                height: 34px;
+                border-radius: 12px;
+                background-color: #18181b;
+                border: 2.5px solid ${color};
+                box-shadow: 0 4px 12px rgba(0,0,0,0.6);
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                font-size: 15px;
+            ">
+                ${simbolo}
+            </div>
+        `,
+        iconSize: [34, 34],
+        iconAnchor: [17, 34],
+        popupAnchor: [0, -34],
+    });
+};
+
+// Separa visualmente marcadores (puntos base y/o GPS) que están a menos de ~25 metros
+const obtenerPosicionVisualMarcador = (lat, lng, claveActual, todosLosMarcadores) => {
+    if (typeof lat !== 'number' || typeof lng !== 'number') return null;
+
+    const cercanos = todosLosMarcadores.filter((item) => {
+        if (typeof item.lat !== 'number' || typeof item.lng !== 'number') return false;
+        const dLat = Math.abs(item.lat - lat);
+        const dLng = Math.abs(item.lng - lng);
+        return dLat < 0.00025 && dLng < 0.00025; // ~25 metros
+    });
+
+    if (cercanos.length <= 1) {
+        return [lat, lng];
+    }
+
+    const idx = cercanos.findIndex((item) => item.clave === claveActual);
+    if (idx < 0) return [lat, lng];
+
+    const angulo = (2 * Math.PI * idx) / cercanos.length;
+    const radio = 0.00014; // ~15 metros de separación visual
+
+    return [
+        lat + radio * Math.cos(angulo),
+        lng + radio * Math.sin(angulo),
+    ];
+};
+
 const SeguridadYMapaSection = () => {
     const contextoViaje = useViaje();
-    const { viajeState, participantes = [] } = contextoViaje;
+    const {
+        viajeState,
+        participantes = [],
+        puntosBase = [],
+        agregarPuntoBase,
+        eliminarPuntoBase,
+    } = contextoViaje;
     const actualizarUbicacionContexto = contextoViaje.actualizarUbicacionIntegrante;
 
     const [ubicacionesLocales, setUbicacionesLocales] = useState(() => {
@@ -109,6 +171,75 @@ const SeguridadYMapaSection = () => {
     const [estadoGPS, setEstadoGPS] = useState('');
     const [copiadoPoliza, setCopiadoPoliza] = useState(false);
     const [mostrarInfoPoliza, setMostrarInfoPoliza] = useState(false);
+
+    const [nombrePunto, setNombrePunto] = useState('');
+    const [tipoPunto, setTipoPunto] = useState('hospedaje');
+    const [guardandoPunto, setGuardandoPunto] = useState(false);
+
+    const [confirmarBorrarPuntoId, setConfirmarBorrarPuntoId] = useState(null);
+
+    const todosLosMarcadores = useMemo(() => {
+        const deParticipantes = participantes
+            .map((p) => {
+                const ubi = ubicaciones[p.id];
+                if (!ubi || typeof ubi.lat !== 'number' || typeof ubi.lng !== 'number') return null;
+                return { clave: `user_${p.id}`, lat: ubi.lat, lng: ubi.lng };
+            })
+            .filter(Boolean);
+
+        const dePuntos = puntosBase
+            .map((punto) => {
+                if (typeof punto?.lat !== 'number' || typeof punto?.lng !== 'number') return null;
+                return { clave: `punto_${punto.id}`, lat: punto.lat, lng: punto.lng };
+            })
+            .filter(Boolean);
+
+        return [...deParticipantes, ...dePuntos];
+    }, [participantes, ubicaciones, puntosBase]);
+
+    const handleGuardarPuntoActual = () => {
+        const nombreLimpio = nombrePunto.trim();
+        if (!nombreLimpio) {
+            setEstadoGPS('Escribí un nombre para el lugar (ej: Hospedaje o Punto de encuentro).');
+            return;
+        }
+        if (!navigator.geolocation) {
+            setEstadoGPS('Este dispositivo no soporta geolocalización.');
+            return;
+        }
+
+        setGuardandoPunto(true);
+        setEstadoGPS('');
+
+        navigator.geolocation.getCurrentPosition(
+            async (pos) => {
+                const { latitude, longitude } = pos.coords;
+                try {
+                    if (typeof agregarPuntoBase === 'function') {
+                        await agregarPuntoBase({
+                            nombre: nombreLimpio,
+                            tipo: tipoPunto,
+                            lat: latitude,
+                            lng: longitude,
+                        });
+                    }
+                    setNombrePunto('');
+                    setCentroMapa([latitude, longitude]);
+                    setDisparoCentro((n) => n + 1);
+                    setEstadoGPS(`Guardaste "${nombreLimpio}" en el mapa para todo el grupo.`);
+                } catch {
+                    setEstadoGPS('No se pudo guardar el punto. Revisá la conexión.');
+                } finally {
+                    setGuardandoPunto(false);
+                }
+            },
+            () => {
+                setGuardandoPunto(false);
+                setEstadoGPS('No se pudo obtener tu GPS para guardar el lugar.');
+            },
+            { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 }
+        );
+    };
 
     const handleActualizarMiUbicacion = () => {
         if (!navigator.geolocation) {
@@ -203,6 +334,52 @@ const SeguridadYMapaSection = () => {
             setCopiadoPoliza(false);
         }
     };
+    // Separa visualmente pines que están a menos de ~25 metros entre sí
+    const obtenerPosicionVisual = (participanteActual, listaParticipantes, ubicaciones) => {
+        const base = ubicaciones[participanteActual.id];
+        if (!base || typeof base.lat !== 'number' || typeof base.lng !== 'number') {
+            return null;
+        }
+
+        const cercanos = listaParticipantes.filter((otro) => {
+            const u = ubicaciones[otro.id];
+            if (!u || typeof u.lat !== 'number' || typeof u.lng !== 'number') return false;
+            const dLat = Math.abs(u.lat - base.lat);
+            const dLng = Math.abs(u.lng - base.lng);
+            return dLat < 0.00025 && dLng < 0.00025; // ~25 metros
+        });
+
+        if (cercanos.length <= 1) {
+            return [base.lat, base.lng];
+        }
+
+        const idx = cercanos.findIndex((p) => p.id === participanteActual.id);
+        const angulo = (2 * Math.PI * idx) / cercanos.length;
+        const radio = 0.00014; // ~15 metros de separación visual
+
+        return [
+            base.lat + radio * Math.cos(angulo),
+            base.lng + radio * Math.sin(angulo),
+        ];
+    };
+
+    const handleEliminarPunto = async (puntoId) => {
+        if (!puntoId) return;
+        if (confirmarBorrarPuntoId !== puntoId) {
+            setConfirmarBorrarPuntoId(puntoId);
+            return;
+        }
+
+        setConfirmarBorrarPuntoId(null);
+        if (typeof eliminarPuntoBase === 'function') {
+            try {
+                await eliminarPuntoBase(puntoId);
+                setEstadoGPS('Ubicación eliminada del viaje.');
+            } catch {
+                setEstadoGPS('No se pudo eliminar la ubicación. Revisá la conexión.');
+            }
+        }
+    };
 
     return (
         <div className="space-y-5 pb-10">
@@ -263,15 +440,15 @@ const SeguridadYMapaSection = () => {
                                 type="button"
                                 onClick={() => handleSeleccionarIntegrante(p)}
                                 className={`flex flex-col items-center gap-1 shrink-0 p-1.5 rounded-2xl transition-all cursor-pointer ${seleccionado
-                                        ? 'bg-zinc-800/90 ring-1 ring-emerald-500/50'
-                                        : 'hover:bg-zinc-800/40'
+                                    ? 'bg-zinc-800/90 ring-1 ring-emerald-500/50'
+                                    : 'hover:bg-zinc-800/40'
                                     }`}
                             >
                                 <div className="relative">
                                     <div
                                         className={`w-12 h-12 rounded-full bg-zinc-800 border-2 overflow-hidden flex items-center justify-center text-xs font-black bg-cover bg-center ${tieneGPS
-                                                ? 'border-emerald-400 text-emerald-400'
-                                                : 'border-zinc-700 text-zinc-400'
+                                            ? 'border-emerald-400 text-emerald-400'
+                                            : 'border-zinc-700 text-zinc-400'
                                             }`}
                                         style={{
                                             backgroundImage: p.fotoPerfil ? `url("${p.fotoPerfil}")` : undefined,
@@ -327,23 +504,67 @@ const SeguridadYMapaSection = () => {
 
                         {participantes.map((p) => {
                             const ubi = ubicaciones[p.id];
-                            if (!ubi || typeof ubi.lat !== 'number' || typeof ubi.lng !== 'number') {
-                                return null;
-                            }
+                            if (!ubi) return null;
+
+                            const posVisual = obtenerPosicionVisualMarcador(
+                                ubi.lat,
+                                ubi.lng,
+                                `user_${p.id}`,
+                                todosLosMarcadores
+                            );
+                            if (!posVisual) return null;
 
                             return (
                                 <Marker
                                     key={p.id}
-                                    position={[ubi.lat, ubi.lng]}
+                                    position={posVisual}
                                     icon={crearPinAvatar(p, integranteSeleccionado === p.id)}
+                                    zIndexOffset={integranteSeleccionado === p.id ? 1000 : 0}
                                 >
                                     <Popup>
                                         <div className="text-zinc-900 text-xs font-sans space-y-0.5">
                                             <p className="font-black">{p.apodo || p.nombre || 'Viajero'}</p>
                                             <p className="text-[11px] text-zinc-600">
-                                                Última señal: {ubi.hora} hs
+                                                Última señal: {ubi.hora}
                                                 {ubi.precision ? ` · ±${ubi.precision}m` : ''}
                                             </p>
+                                        </div>
+                                    </Popup>
+                                </Marker>
+                            );
+                        })}
+
+                        {puntosBase.map((punto) => {
+                            const posVisualPunto = obtenerPosicionVisualMarcador(
+                                punto?.lat,
+                                punto?.lng,
+                                `punto_${punto?.id}`,
+                                todosLosMarcadores
+                            );
+                            if (!posVisualPunto) return null;
+
+                            const urlComoLlegar = `https://www.google.com/maps/dir/?api=1&destination=${punto.lat},${punto.lng}`;
+
+                            return (
+                                <Marker
+                                    key={punto.id}
+                                    position={posVisualPunto}
+                                    icon={crearPinPuntoBase(punto)}
+                                >
+                                    <Popup>
+                                        <div className="text-zinc-900 text-xs font-sans space-y-1.5 min-w-[150px]">
+                                            <p className="font-black">{punto.nombre}</p>
+                                            <p className="text-[11px] text-zinc-600">
+                                                Cargado por {punto.creadoPor || 'Viajero'} · {punto.hora || ''}
+                                            </p>
+                                            <a
+                                                href={urlComoLlegar}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="inline-block mt-1 px-2.5 py-1 bg-sky-600 text-white font-bold text-[11px] rounded-lg no-underline"
+                                            >
+                                                Cómo llegar en Maps
+                                            </a>
                                         </div>
                                     </Popup>
                                 </Marker>
@@ -354,6 +575,112 @@ const SeguridadYMapaSection = () => {
                 <p className="text-[10px] text-zinc-500 text-center">
                     Tocá un integrante arriba para centrar su última ubicación o usá &ldquo;Ver grupo&rdquo;.
                 </p>
+            </div>
+            {/* HOSPEDAJE Y PUNTOS DE ENCUENTRO */}
+            <div className="bg-zinc-900/90 border border-zinc-800 rounded-3xl p-4 sm:p-5 space-y-4 shadow-xl">
+                <div className="flex items-center justify-between border-b border-zinc-800/80 pb-2">
+                    <h3 className="text-xs font-extrabold text-sky-400 uppercase tracking-widest">
+                        Hospedaje y Puntos de Encuentro
+                    </h3>
+                    <span className="text-[10px] text-zinc-400">
+                        Funciona offline si guardaste el mapa
+                    </span>
+                </div>
+
+                <div className="space-y-2.5">
+                    <div className="flex items-center gap-2">
+                        <select
+                            value={tipoPunto}
+                            onChange={(e) => setTipoPunto(e.target.value)}
+                            className="flex-1 min-w-0 bg-zinc-950 border border-zinc-800 text-zinc-200 text-xs font-bold rounded-xl px-3 py-2.5"
+                        >
+                            <option value="hospedaje">🏠 Hospedaje</option>
+                            <option value="encuentro">📍 Punto de encuentro</option>
+                        </select>
+
+                        <button
+                            type="button"
+                            onClick={handleGuardarPuntoActual}
+                            disabled={guardandoPunto}
+                            className="px-4 py-2.5 bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-zinc-950 font-black text-xs uppercase tracking-wider rounded-xl transition-all cursor-pointer shrink-0"
+                        >
+                            {guardandoPunto ? 'Guardando...' : 'Guardar acá'}
+                        </button>
+                    </div>
+
+                    <input
+                        type="text"
+                        value={nombrePunto}
+                        onChange={(e) => setNombrePunto(e.target.value)}
+                        onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                                e.preventDefault();
+                                handleGuardarPuntoActual();
+                            }
+                        }}
+                        enterKeyHint="done"
+                        placeholder="Nombre del lugar (ej: Depto centro, Recital)..."
+                        className="w-full min-w-0 bg-zinc-950 border border-zinc-800 text-white placeholder:text-zinc-500 text-xs rounded-xl px-3 py-2.5"
+                    />
+                </div>
+                {puntosBase.length > 0 && (
+                    <div className="space-y-2">
+                        {puntosBase.map((punto) => {
+                            const urlMaps = `https://www.google.com/maps/dir/?api=1&destination=${punto.lat},${punto.lng}`;
+                            return (
+                                <div
+                                    key={punto.id}
+                                    className="p-3 bg-zinc-950/70 border border-zinc-800/80 rounded-2xl flex flex-wrap items-center justify-between gap-2"
+                                >
+                                    <div>
+                                        <p className="text-xs font-bold text-white">
+                                            {punto.tipo === 'hospedaje' ? '🏠' : '📍'} {punto.nombre}
+                                        </p>
+                                        <p className="text-[10px] text-zinc-400">
+                                            Por {punto.creadoPor || 'Viajero'} · {punto.hora || ''}
+                                        </p>
+                                    </div>
+
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setCentroMapa([punto.lat, punto.lng]);
+                                                setDisparoCentro((n) => n + 1);
+                                            }}
+                                            className="px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-bold rounded-xl cursor-pointer"
+                                        >
+                                            Ver en mapa
+                                        </button>
+                                        <a
+                                            href={urlMaps}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="px-3 py-1.5 bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-300 text-[11px] font-bold rounded-xl no-underline"
+                                        >
+                                            Cómo llegar
+                                        </a>
+                                        <button
+                                            type="button"
+                                            onClick={() => handleEliminarPunto(punto.id)}
+                                            onBlur={() => {
+                                                if (confirmarBorrarPuntoId === punto.id) {
+                                                    setConfirmarBorrarPuntoId(null);
+                                                }
+                                            }}
+                                            className={`px-3 py-1.5 text-[11px] font-bold rounded-xl border transition-all cursor-pointer ${confirmarBorrarPuntoId === punto.id
+                                                ? 'bg-rose-500/25 border-rose-500/60 text-rose-200'
+                                                : 'bg-zinc-900 hover:bg-rose-500/10 border-zinc-800 hover:border-rose-500/30 text-zinc-400 hover:text-rose-300'
+                                                }`}
+                                        >
+                                            {confirmarBorrarPuntoId === punto.id ? 'Confirmar' : 'Borrar'}
+                                        </button>
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </div>
+                )}
             </div>
 
             {/* 3. CONTACTOS DE EMERGENCIA Y CREDENCIAL */}

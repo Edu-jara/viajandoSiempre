@@ -6,6 +6,7 @@ const ViajeContext = createContext();
 
 const VIAJE_DOC_REF = doc(db, 'viajes', 'viaje-grupal-principal');
 const PORTADA_DEFAULT = 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?q=80&w=600&auto=format&fit=crop';
+const STORAGE_PUNTOS_KEY = 'viaje_puntos_base';
 const MAX_HISTORIAL_ELIMINADOS = 10;
 
 const normalizarUsuario = (raw = {}, fallbackId = Date.now()) => ({
@@ -45,6 +46,14 @@ export const ViajeProvider = ({ children }) => {
             return normalizarUsuario({}, Date.now());
         }
     });
+    const [puntosBase, setPuntosBase] = useState(() => {
+        try {
+            const saved = localStorage.getItem(STORAGE_PUNTOS_KEY);
+            return saved ? JSON.parse(saved) : [];
+        } catch {
+            return [];
+        }
+    });
 
     const [nombreViaje, setNombreViaje] = useState('Mendoza 2026');
     const [portadaViaje, setPortadaViaje] = useState(PORTADA_DEFAULT);
@@ -82,6 +91,13 @@ export const ViajeProvider = ({ children }) => {
                 setUbicacionesMap(
                     data.ubicaciones && typeof data.ubicaciones === 'object' ? data.ubicaciones : {}
                 );
+
+                const puntosDoc = Array.isArray(data.puntosBase) ? data.puntosBase : [];
+                setPuntosBase(puntosDoc);
+                try {
+                    localStorage.setItem(STORAGE_PUNTOS_KEY, JSON.stringify(puntosDoc));
+                } catch { }
+
             } else {
                 setDoc(VIAJE_DOC_REF, {
                     nombreViaje: 'Mendoza 2026',
@@ -92,7 +108,8 @@ export const ViajeProvider = ({ children }) => {
                     gastos: [],
                     gastosEliminados: [],
                     participantes: [],
-                    ubicaciones: {}
+                    ubicaciones: {},
+                    puntosBase: []
                 });
             }
         }, (error) => {
@@ -331,34 +348,70 @@ export const ViajeProvider = ({ children }) => {
         await setDoc(VIAJE_DOC_REF, { participantes: nuevaLista }, { merge: true });
     };
     const actualizarUbicacionIntegrante = async (participanteId, datosUbicacion) => {
-    const idFinal = participanteId || usuarioLocal?.id;
-    if (!idFinal || !datosUbicacion) return;
+        const idFinal = participanteId || usuarioLocal?.id;
+        if (!idFinal || !datosUbicacion) return;
 
-    const latNum = Number(datosUbicacion.lat);
-    const lngNum = Number(datosUbicacion.lng);
-    if (!Number.isFinite(latNum) || !Number.isFinite(lngNum)) return;
+        const latNum = Number(datosUbicacion.lat);
+        const lngNum = Number(datosUbicacion.lng);
+        if (!Number.isFinite(latNum) || !Number.isFinite(lngNum)) return;
 
-    const siguienteMapa = {
-        ...ubicacionesMap,
-        [idFinal]: {
-            lat: latNum,
-            lng: lngNum,
-            precision: datosUbicacion.precision ?? null,
-            hora:
-                datosUbicacion.hora ||
-                new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }),
-            actualizadoEn: datosUbicacion.actualizadoEn || Date.now()
-        }
+        const siguienteMapa = {
+            ...ubicacionesMap,
+            [idFinal]: {
+                lat: latNum,
+                lng: lngNum,
+                precision: datosUbicacion.precision ?? null,
+                hora:
+                    datosUbicacion.hora ||
+                    new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }),
+                actualizadoEn: datosUbicacion.actualizadoEn || Date.now()
+            }
+        };
+
+        setUbicacionesMap(siguienteMapa);
+
+        await setDoc(
+            VIAJE_DOC_REF,
+            { ubicaciones: siguienteMapa },
+            { merge: true }
+        );
     };
 
-    setUbicacionesMap(siguienteMapa);
+    const agregarPuntoBase = async (nuevoPunto) => {
+        if (!nuevoPunto?.nombre?.trim()) return;
+        const latNum = Number(nuevoPunto.lat);
+        const lngNum = Number(nuevoPunto.lng);
+        if (!Number.isFinite(latNum) || !Number.isFinite(lngNum)) return;
 
-    await setDoc(
-        VIAJE_DOC_REF,
-        { ubicaciones: siguienteMapa },
-        { merge: true }
-    );
-};
+        const puntoLimpio = {
+            id: `punto_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            nombre: nuevoPunto.nombre.trim(),
+            tipo: nuevoPunto.tipo || 'hospedaje',
+            lat: latNum,
+            lng: lngNum,
+            creadoPor: (usuarioLocal?.apodo || usuarioLocal?.nombre || 'Viajero').trim(),
+            hora: new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })
+        };
+
+        const nuevaLista = [puntoLimpio, ...puntosBase];
+        setPuntosBase(nuevaLista);
+        try {
+            localStorage.setItem(STORAGE_PUNTOS_KEY, JSON.stringify(nuevaLista));
+        } catch { }
+
+        await setDoc(VIAJE_DOC_REF, { puntosBase: nuevaLista }, { merge: true });
+    };
+
+    const eliminarPuntoBase = async (puntoId) => {
+        const nuevaLista = puntosBase.filter((p) => p.id !== puntoId);
+        setPuntosBase(nuevaLista);
+        try {
+            localStorage.setItem(STORAGE_PUNTOS_KEY, JSON.stringify(nuevaLista));
+        } catch { }
+
+        await setDoc(VIAJE_DOC_REF, { puntosBase: nuevaLista }, { merge: true });
+    };
+
 
     // Reinicia gastos y participantes en Firestore, manteniendo al usuario actual si ya tiene perfil
     const reiniciarViaje = async (nuevoNombre = 'Nuevo Viaje') => {
@@ -498,6 +551,9 @@ export const ViajeProvider = ({ children }) => {
             pagosSugeridos,
             isConfigOpen,
             ubicaciones: ubicacionesMap,
+            puntosBase,
+            agregarPuntoBase,
+            eliminarPuntoBase,
             actualizarUbicacionIntegrante,
             setIsConfigOpen,
             guardarConfiguracion,
