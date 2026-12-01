@@ -386,6 +386,7 @@ export const ViajeProvider = ({ children }) => {
         const puntoLimpio = {
             id: `punto_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
             nombre: nuevoPunto.nombre.trim(),
+            direccion: String(nuevoPunto.direccion || '').trim(),
             tipo: nuevoPunto.tipo || 'hospedaje',
             lat: latNum,
             lng: lngNum,
@@ -399,7 +400,9 @@ export const ViajeProvider = ({ children }) => {
             localStorage.setItem(STORAGE_PUNTOS_KEY, JSON.stringify(nuevaLista));
         } catch { }
 
-        await setDoc(VIAJE_DOC_REF, { puntosBase: nuevaLista }, { merge: true });
+        try {
+            await setDoc(VIAJE_DOC_REF, { puntosBase: nuevaLista }, { merge: true });
+        } catch { }
     };
 
     const eliminarPuntoBase = async (puntoId) => {
