@@ -355,6 +355,10 @@ export const ViajeProvider = ({ children }) => {
         const lngNum = Number(datosUbicacion.lng);
         if (!Number.isFinite(latNum) || !Number.isFinite(lngNum)) return;
 
+        const estadoLimpio = datosUbicacion.estadoAlerta || 'normal';
+        const destinoLimpio =
+            estadoLimpio === 'normal' ? '' : (datosUbicacion.destinoNombre || '').trim();
+
         const siguienteMapa = {
             ...ubicacionesMap,
             [idFinal]: {
@@ -364,7 +368,9 @@ export const ViajeProvider = ({ children }) => {
                 hora:
                     datosUbicacion.hora ||
                     new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }),
-                actualizadoEn: datosUbicacion.actualizadoEn || Date.now()
+                actualizadoEn: datosUbicacion.actualizadoEn || Date.now(),
+                estadoAlerta: estadoLimpio,
+                destinoNombre: destinoLimpio,
             }
         };
 
