@@ -17,6 +17,7 @@ const STORAGE_UBICACIONES_KEY = 'viaje_ubicaciones';
 const STORAGE_PENDIENTE_KEY = 'viaje_ubicacion_pendiente'
 const CENTRO_DEFAULT = [19.4326, -99.1332];
 
+
 // Controla flyTo / fitBounds solo cuando el usuario lo dispara explícitamente
 const ControlMapa = ({ target, disparoCentro, boundsGrupo, disparoBounds }) => {
     const map = useMap();
@@ -379,6 +380,10 @@ const SeguridadYMapaSection = () => {
     const [guardandoPunto, setGuardandoPunto] = useState(false);
 
     const [confirmarBorrarPuntoId, setConfirmarBorrarPuntoId] = useState(null);
+
+    const [opcionMePerdi, setOpcionMePerdi] = useState(null); // null | 'yendo' | 'quedarse'
+    const [destinoElegidoId, setDestinoElegidoId] = useState(null);
+
 
     const todosLosMarcadores = useMemo(() => {
         const deParticipantes = participantes
@@ -753,15 +758,31 @@ const SeguridadYMapaSection = () => {
                     setEstadoGPS(`Ubicación reportada a las ${payloadUbicacion.hora} hs.`);
                 }
             },
-            () => {
+            async () => {
                 setCargandoGPS(false);
-                if (miUbicacion) {
-                    setEstadoGPS('No se pudo renovar el GPS; usando tu última ubicación guardada.');
+                if (miUbicacion && typeof miUbicacion.lat === 'number' && typeof miUbicacion.lng === 'number') {
+                    const payloadRespaldo = {
+                        ...miUbicacion,
+                        hora: new Date().toLocaleTimeString('es-AR', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                        }),
+                        actualizadoEn: Date.now(),
+                        estadoAlerta,
+                        destinoNombre,
+                    };
+                    const sincronizado = await guardarYSincronizarUbicacion(payloadRespaldo);
+                    setEstadoGPS(
+                        sincronizado
+                            ? 'Sin GPS nuevo: se envió tu última ubicación conocida con el estado.'
+                            : 'Sin GPS ni red: quedó guardado tu último punto conocido para enviar al volver la señal.'
+                    );
                 } else {
                     setEstadoGPS('No se pudo obtener el GPS. Revisá los permisos de ubicación.');
                 }
             },
             { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 }
+
         );
     };
 
@@ -853,6 +874,62 @@ const SeguridadYMapaSection = () => {
                         </button>
                     </div>
                 </div>
+
+                {/* Aviso activo al grupo dentro de la app */}
+                {(() => {
+                    const alertasActivas = participantes
+                        .map((p) => ({ participante: p, ubi: ubicaciones[p.id] }))
+                        .filter(({ ubi }) => ubi && (ubi.estadoAlerta === 'esperando_rescate' || ubi.estadoAlerta === 'volviendo_hospedaje'));
+
+                    if (alertasActivas.length === 0) return null;
+
+                    return (
+                        <div className="space-y-2">
+                            {alertasActivas.map(({ participante: p, ubi }) => {
+                                const nombre = p.apodo || p.nombre || 'Viajero';
+                                const esRescate = ubi.estadoAlerta === 'esperando_rescate';
+                                const tieneCoords = typeof ubi.lat === 'number' && typeof ubi.lng === 'number';
+
+                                return (
+                                    <div
+                                        key={p.id}
+                                        className="p-3 bg-rose-950/60 border border-rose-500/60 rounded-2xl flex flex-wrap items-center justify-between gap-2"
+                                    >
+                                        <div className="space-y-0.5">
+                                            <p className="text-[10px] font-black uppercase tracking-wider text-rose-300">
+                                                Alerta del grupo · {ubi.hora || 'Ahora'}
+                                            </p>
+                                            <p className="text-xs font-black text-white">
+                                                {esRescate ? '🆘' : '🚶'} {nombre}:{' '}
+                                                {esRescate
+                                                    ? 'Me quedo acá, vengan a buscarme'
+                                                    : `Voy hacia ${ubi.destinoNombre || 'un punto seguro'}`}
+                                            </p>
+                                        </div>
+
+                                        {tieneCoords && (
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setIntegranteSeleccionado(p.id);
+                                                    setCentroMapa([ubi.lat, ubi.lng]);
+                                                    setDisparoCentro((n) => n + 1);
+                                                    document.getElementById('mapa-grupo-seguridad')?.scrollIntoView({
+                                                        behavior: 'smooth',
+                                                        block: 'center',
+                                                    });
+                                                }}
+                                                className="px-3 py-1.5 bg-rose-500 hover:bg-rose-400 text-white font-black text-[11px] rounded-xl cursor-pointer shrink-0"
+                                            >
+                                                Ver en mapa
+                                            </button>
+                                        )}
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    );
+                })()}
 
                 {/* Fila de Avatares */}
                 <div className="flex items-center gap-3 overflow-x-auto py-1">
@@ -1006,32 +1083,67 @@ const SeguridadYMapaSection = () => {
                         </p>
                     )}
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        <button
-                            type="button"
-                            onClick={() =>
-                                reportarPosicionYEstado(
-                                    'volviendo_hospedaje',
-                                    puntoMasCercano?.nombre || 'Punto seguro'
-                                )
-                            }
-                            className={`py-2.5 px-3 rounded-xl text-xs font-black border transition-all cursor-pointer ${miEstadoAlerta === 'volviendo_hospedaje'
-                                ? 'bg-amber-500 text-zinc-950 border-amber-400'
-                                : 'bg-zinc-950 hover:bg-zinc-900 text-amber-300 border-amber-500/40'
-                                }`}
-                        >
-                            🚶 Voy volviendo al punto seguro
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => reportarPosicionYEstado('esperando_rescate', '')}
-                            className={`py-2.5 px-3 rounded-xl text-xs font-black border transition-all cursor-pointer ${miEstadoAlerta === 'esperando_rescate'
-                                ? 'bg-rose-500 text-white border-rose-400'
-                                : 'bg-zinc-950 hover:bg-zinc-900 text-rose-300 border-rose-500/40'
-                                }`}
-                        >
-                            🆘 Quedo acá / Vengan a buscarme
-                        </button>
+                    <div className="space-y-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setOpcionMePerdi('yendo');
+                                    setDestinoElegidoId(null);
+                                }}
+                                className={`py-2.5 px-3 rounded-xl text-xs font-black border transition-all cursor-pointer ${opcionMePerdi === 'yendo'
+                                    ? 'bg-amber-500 text-zinc-950 border-amber-400'
+                                    : 'bg-zinc-950 hover:bg-zinc-900 text-amber-300 border-amber-500/40'
+                                    }`}
+                            >
+                                🚶 Voy hacia un punto seguro
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setOpcionMePerdi('quedarse');
+                                    setDestinoElegidoId(null);
+                                    reportarPosicionYEstado('esperando_rescate', '');
+                                }}
+                                className={`py-2.5 px-3 rounded-xl text-xs font-black border transition-all cursor-pointer ${opcionMePerdi === 'quedarse'
+                                    ? 'bg-rose-500 text-white border-rose-400'
+                                    : 'bg-zinc-950 hover:bg-zinc-900 text-rose-300 border-rose-500/40'
+                                    }`}
+                            >
+                                🆘 Me quedo acá / Vengan a buscarme
+                            </button>
+                        </div>
+
+                        {opcionMePerdi === 'yendo' && (
+                            <div className="p-3 bg-zinc-950/80 border border-zinc-800 rounded-2xl space-y-2">
+                                <p className="text-[11px] font-bold text-zinc-300">
+                                    Elegí a cuál punto vas (sin selección previa):
+                                </p>
+                                <div className="flex flex-wrap gap-2">
+                                    {puntosConDistancia.map((punto) => {
+                                        const activo = destinoElegidoId === punto.id;
+                                        return (
+                                            <button
+                                                key={punto.id}
+                                                type="button"
+                                                onClick={() => {
+                                                    setDestinoElegidoId(punto.id);
+                                                    reportarPosicionYEstado('volviendo_hospedaje', punto.nombre);
+                                                }}
+                                                className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${activo
+                                                    ? 'bg-emerald-500 text-zinc-950 border-emerald-400'
+                                                    : 'bg-zinc-900 hover:bg-zinc-800 text-white border-zinc-700'
+                                                    }`}
+                                            >
+                                                {punto.tipo === 'hospedaje' ? '🏠' : '📍'} {punto.nombre}
+                                                {typeof punto.distancia === 'number' ? ` (${formatearDistancia(punto.distancia)})` : ''}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        )}
                     </div>
                 </div>
             )}
