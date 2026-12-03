@@ -788,7 +788,7 @@ const SeguridadYMapaSection = () => {
 
     const handleActivarMePerdi = () => {
         setModoPerdidoAbierto(true);
-        reportarPosicionYEstado('volviendo_hospedaje', puntoMasCercano?.nombre || '');
+        setEstadoGPS('Elegí una opción abajo para avisar al grupo qué vas a hacer.');
     };
 
     const handleYaEstoyBien = async () => {
@@ -875,61 +875,7 @@ const SeguridadYMapaSection = () => {
                     </div>
                 </div>
 
-                {/* Aviso activo al grupo dentro de la app */}
-                {(() => {
-                    const alertasActivas = participantes
-                        .map((p) => ({ participante: p, ubi: ubicaciones[p.id] }))
-                        .filter(({ ubi }) => ubi && (ubi.estadoAlerta === 'esperando_rescate' || ubi.estadoAlerta === 'volviendo_hospedaje'));
 
-                    if (alertasActivas.length === 0) return null;
-
-                    return (
-                        <div className="space-y-2">
-                            {alertasActivas.map(({ participante: p, ubi }) => {
-                                const nombre = p.apodo || p.nombre || 'Viajero';
-                                const esRescate = ubi.estadoAlerta === 'esperando_rescate';
-                                const tieneCoords = typeof ubi.lat === 'number' && typeof ubi.lng === 'number';
-
-                                return (
-                                    <div
-                                        key={p.id}
-                                        className="p-3 bg-rose-950/60 border border-rose-500/60 rounded-2xl flex flex-wrap items-center justify-between gap-2"
-                                    >
-                                        <div className="space-y-0.5">
-                                            <p className="text-[10px] font-black uppercase tracking-wider text-rose-300">
-                                                Alerta del grupo · {ubi.hora || 'Ahora'}
-                                            </p>
-                                            <p className="text-xs font-black text-white">
-                                                {esRescate ? '🆘' : '🚶'} {nombre}:{' '}
-                                                {esRescate
-                                                    ? 'Me quedo acá, vengan a buscarme'
-                                                    : `Voy hacia ${ubi.destinoNombre || 'un punto seguro'}`}
-                                            </p>
-                                        </div>
-
-                                        {tieneCoords && (
-                                            <button
-                                                type="button"
-                                                onClick={() => {
-                                                    setIntegranteSeleccionado(p.id);
-                                                    setCentroMapa([ubi.lat, ubi.lng]);
-                                                    setDisparoCentro((n) => n + 1);
-                                                    document.getElementById('mapa-grupo-seguridad')?.scrollIntoView({
-                                                        behavior: 'smooth',
-                                                        block: 'center',
-                                                    });
-                                                }}
-                                                className="px-3 py-1.5 bg-rose-500 hover:bg-rose-400 text-white font-black text-[11px] rounded-xl cursor-pointer shrink-0"
-                                            >
-                                                Ver en mapa
-                                            </button>
-                                        )}
-                                    </div>
-                                );
-                            })}
-                        </div>
-                    );
-                })()}
 
                 {/* Fila de Avatares */}
                 <div className="flex items-center gap-3 overflow-x-auto py-1">
@@ -1118,7 +1064,7 @@ const SeguridadYMapaSection = () => {
                         {opcionMePerdi === 'yendo' && (
                             <div className="p-3 bg-zinc-950/80 border border-zinc-800 rounded-2xl space-y-2">
                                 <p className="text-[11px] font-bold text-zinc-300">
-                                    Elegí a cuál punto vas (sin selección previa):
+                                    Elegí a cuál punto vas:
                                 </p>
                                 <div className="flex flex-wrap gap-2">
                                     {puntosConDistancia.map((punto) => {
@@ -1150,6 +1096,61 @@ const SeguridadYMapaSection = () => {
 
             {/* 2. MAPA INTERACTIVO CON LOS PINES DEL GRUPO */}
             <div className="bg-zinc-900/90 border border-zinc-800 rounded-3xl p-3 shadow-xl space-y-2">
+                {/* Aviso activo al grupo dentro de la app */}
+                {(() => {
+                    const alertasActivas = participantes
+                        .map((p) => ({ participante: p, ubi: ubicaciones[p.id] }))
+                        .filter(({ ubi }) => ubi && (ubi.estadoAlerta === 'esperando_rescate' || ubi.estadoAlerta === 'volviendo_hospedaje'));
+
+                    if (alertasActivas.length === 0) return null;
+
+                    return (
+                        <div className="space-y-2">
+                            {alertasActivas.map(({ participante: p, ubi }) => {
+                                const nombre = p.apodo || p.nombre || 'Viajero';
+                                const esRescate = ubi.estadoAlerta === 'esperando_rescate';
+                                const tieneCoords = typeof ubi.lat === 'number' && typeof ubi.lng === 'number';
+
+                                return (
+                                    <div
+                                        key={p.id}
+                                        className="p-3 bg-rose-950/60 border border-rose-500/60 rounded-2xl flex flex-wrap items-center justify-between gap-2"
+                                    >
+                                        <div className="space-y-0.5">
+                                            <p className="text-[10px] font-black uppercase tracking-wider text-rose-300">
+                                                Alerta del grupo · {ubi.hora || 'Ahora'}
+                                            </p>
+                                            <p className="text-xs font-black text-white">
+                                                {esRescate ? '🆘' : '🚶'} {nombre}:{' '}
+                                                {esRescate
+                                                    ? 'Me quedo acá, vengan a buscarme'
+                                                    : `Voy hacia ${ubi.destinoNombre || 'un punto seguro'}`}
+                                            </p>
+                                        </div>
+
+                                        {tieneCoords && (
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setIntegranteSeleccionado(p.id);
+                                                    setCentroMapa([ubi.lat, ubi.lng]);
+                                                    setDisparoCentro((n) => n + 1);
+                                                    document.getElementById('mapa-grupo-seguridad')?.scrollIntoView({
+                                                        behavior: 'smooth',
+                                                        block: 'center',
+                                                    });
+                                                }}
+                                                className="px-3 py-1.5 bg-rose-500 hover:bg-rose-400 text-white font-black text-[11px] rounded-xl cursor-pointer shrink-0"
+                                            >
+                                                Ver en mapa
+                                            </button>
+                                        )}
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    );
+                })()}
                 <div
 
                     id="mapa-grupo-seguridad"
