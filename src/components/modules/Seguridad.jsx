@@ -334,6 +334,7 @@ const SeguridadYMapaSection = () => {
     const {
         viajeState,
         participantes = [],
+        ubicaciones: ubicacionesContexto = {},
         puntosBase = [],
         agregarPuntoBase,
         eliminarPuntoBase,
@@ -809,6 +810,58 @@ const SeguridadYMapaSection = () => {
         setEstadoGPS('Estado actualizado: ya estás bien.');
     };
 
+    const handleTomarRescate = async (participantePerdido) => {
+    const mapaActual =
+        typeof ubicaciones !== 'undefined' && ubicaciones
+            ? ubicaciones
+            : (ubicacionesContexto || {});
+    const ubiPerdido = mapaActual[participantePerdido?.id];
+
+    if (!ubiPerdido) {
+        setEstadoGPS('No hay ubicación registrada para ese compañero.');
+        return;
+    }
+
+    const idRescatista = miId || viajeState?.usuario?.id || `rescatista_${Date.now()}`;
+    const miPerfil = participantes.find((p) => p.id === idRescatista);
+    const miNombre =
+        miPerfil?.apodo ||
+        miPerfil?.nombre ||
+        viajeState?.usuario?.apodo ||
+        viajeState?.usuario?.nombre ||
+        'Un compañero';
+
+    const payloadActualizado = {
+        ...ubiPerdido,
+        rescatistaId: idRescatista,
+        rescatistaNombre: miNombre,
+        actualizadoEn: Date.now(),
+    };
+
+    const siguientes = {
+        ...mapaActual,
+        [participantePerdido.id]: payloadActualizado,
+    };
+
+    setUbicacionesLocales(siguientes);
+    try {
+        localStorage.setItem(STORAGE_UBICACIONES_KEY, JSON.stringify(siguientes));
+    } catch {
+        // Ignorar errores de storage
+    }
+
+    setEstadoGPS(`Vas a buscar a ${participantePerdido.apodo || participantePerdido.nombre || 'tu compañero'}.`);
+
+    if (typeof actualizarUbicacionContexto === 'function') {
+        try {
+            await actualizarUbicacionContexto(participantePerdido.id, payloadActualizado);
+        } catch (err) {
+            console.error('Error al sincronizar rescate en Firestore:', err);
+            setEstadoGPS('Guardado local; revisá la red para sincronizar con el grupo.');
+        }
+    }
+};
+
     const miEstadoAlerta = miUbicacion?.estadoAlerta || 'normal';
     const enModoAlerta =
         modoPerdidoAbierto ||
@@ -1095,27 +1148,33 @@ const SeguridadYMapaSection = () => {
             )}
 
             {/* 2. MAPA INTERACTIVO CON LOS PINES DEL GRUPO */}
-            <div className="bg-zinc-900/90 border border-zinc-800 rounded-3xl p-3 shadow-xl space-y-2">
-                {/* Aviso activo al grupo dentro de la app */}
-                {(() => {
-                    const alertasActivas = participantes
-                        .map((p) => ({ participante: p, ubi: ubicaciones[p.id] }))
-                        .filter(({ ubi }) => ubi && (ubi.estadoAlerta === 'esperando_rescate' || ubi.estadoAlerta === 'volviendo_hospedaje'));
+            {/* Aviso activo al grupo dentro de la app */}
+            {(() => {
+                const alertasActivas = participantes
+                    .map((p) => ({ participante: p, ubi: ubicaciones[p.id] }))
+                    .filter(
+                        ({ ubi }) =>
+                            ubi &&
+                            (ubi.estadoAlerta === 'esperando_rescate' ||
+                                ubi.estadoAlerta === 'volviendo_hospedaje')
+                    );
 
-                    if (alertasActivas.length === 0) return null;
+                if (alertasActivas.length === 0) return null;
 
-                    return (
-                        <div className="space-y-2">
-                            {alertasActivas.map(({ participante: p, ubi }) => {
-                                const nombre = p.apodo || p.nombre || 'Viajero';
-                                const esRescate = ubi.estadoAlerta === 'esperando_rescate';
-                                const tieneCoords = typeof ubi.lat === 'number' && typeof ubi.lng === 'number';
+                return (
+                    <div className="space-y-2">
+                        {alertasActivas.map(({ participante: p, ubi }) => {
+                            const nombre = p.apodo || p.nombre || 'Viajero';
+                            const esRescate = ubi.estadoAlerta === 'esperando_rescate';
+                            const tieneCoords =
+                                typeof ubi.lat === 'number' && typeof ubi.lng === 'number';
 
-                                return (
-                                    <div
-                                        key={p.id}
-                                        className="p-3 bg-rose-950/60 border border-rose-500/60 rounded-2xl flex flex-wrap items-center justify-between gap-2"
-                                    >
+                            return (
+                                <div
+                                    key={p.id}
+                                    className="p-3 bg-rose-950/60 border border-rose-500/60 rounded-2xl space-y-2"
+                                >
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
                                         <div className="space-y-0.5">
                                             <p className="text-[10px] font-black uppercase tracking-wider text-rose-300">
                                                 Alerta del grupo · {ubi.hora || 'Ahora'}
@@ -1135,10 +1194,12 @@ const SeguridadYMapaSection = () => {
                                                     setIntegranteSeleccionado(p.id);
                                                     setCentroMapa([ubi.lat, ubi.lng]);
                                                     setDisparoCentro((n) => n + 1);
-                                                    document.getElementById('mapa-grupo-seguridad')?.scrollIntoView({
-                                                        behavior: 'smooth',
-                                                        block: 'center',
-                                                    });
+                                                    document
+                                                        .getElementById('mapa-grupo-seguridad')
+                                                        ?.scrollIntoView({
+                                                            behavior: 'smooth',
+                                                            block: 'center',
+                                                        });
                                                 }}
                                                 className="px-3 py-1.5 bg-rose-500 hover:bg-rose-400 text-white font-black text-[11px] rounded-xl cursor-pointer shrink-0"
                                             >
@@ -1146,451 +1207,509 @@ const SeguridadYMapaSection = () => {
                                             </button>
                                         )}
                                     </div>
-                                );
-                            })}
-                        </div>
-                    );
-                })()}
-                <div
 
-                    id="mapa-grupo-seguridad"
-                    className="w-full rounded-2xl overflow-hidden border border-zinc-800 relative z-0"
-                    style={{ height: '350px' }}
-                >
-                    <MapContainer
-                        center={centroMapa}
-                        zoom={13}
-                        scrollWheelZoom={false}
-                        style={{ height: '100%', width: '100%' }}
-                    >
-                        <TileLayer
-                            attribution="&copy; OpenStreetMap contributors"
-                            url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
-                        />
-                        <ControlMapa
-                            target={centroMapa}
-                            disparoCentro={disparoCentro}
-                            boundsGrupo={coordsActivas}
-                            disparoBounds={disparoBounds}
-                        />
-                        {enModoAlerta &&
-                            miUbicacion &&
-                            typeof miUbicacion.lat === 'number' &&
-                            puntoMasCercano && (
-                                <Polyline
-                                    positions={[
-                                        [miUbicacion.lat, miUbicacion.lng],
-                                        [puntoMasCercano.lat, puntoMasCercano.lng],
-                                    ]}
-                                    pathOptions={{
-                                        color: '#f43f5e',
-                                        weight: 4,
-                                        dashArray: '8, 8',
-                                    }}
-                                />
-                            )}
+                                    {p.id !== miId && tieneCoords && (
+                                        <div className="pt-2.5 border-t border-rose-500/30 space-y-2.5">
+                                            {/* Bloque estilo Taxi Card con coordenadas exactas */}
+                                            <div className="bg-zinc-950/90 border border-zinc-800 rounded-xl p-2.5 flex items-center justify-between gap-2">
+                                                <div>
+                                                    <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                                                        Punto exacto del compañero
+                                                    </p>
+                                                    <p className="text-xs font-mono font-bold text-white select-all">
+                                                        {ubi.lat.toFixed(6)}, {ubi.lng.toFixed(6)}
+                                                    </p>
+                                                </div>
 
-                        {participantes.map((p) => {
-                            const ubi = ubicaciones[p.id];
-                            if (!ubi) return null;
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        navigator.clipboard?.writeText(
+                                                            `${ubi.lat.toFixed(6)}, ${ubi.lng.toFixed(6)}`
+                                                        );
+                                                        setEstadoGPS(
+                                                            `Coordenadas de ${nombre} copiadas para Uber/Cabify.`
+                                                        );
+                                                    }}
+                                                    className="px-2.5 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-100 font-bold text-[11px] rounded-lg cursor-pointer shrink-0"
+                                                >
+                                                    Copiar para Uber
+                                                </button>
+                                            </div>
 
-                            const posVisual = obtenerPosicionVisualMarcador(
-                                ubi.lat,
-                                ubi.lng,
-                                `user_${p.id}`,
-                                todosLosMarcadores
-                            );
-                            if (!posVisual) return null;
+                                            {/* Estado de rescate + Botones de acción */}
+                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                                {ubi.rescatistaNombre ? (
+                                                    <span className="text-[11px] font-bold text-emerald-300">
+                                                        En camino a buscarlo: {ubi.rescatistaNombre}
+                                                    </span>
+                                                ) : (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleTomarRescate(p)}
+                                                        className="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-zinc-950 font-black text-[11px] uppercase tracking-wider rounded-xl cursor-pointer"
+                                                    >
+                                                        Voy a buscarlo
+                                                    </button>
+                                                )}
 
-                            return (
-                                <Marker
-                                    key={p.id}
-                                    position={posVisual}
-                                    icon={crearPinAvatar(p, integranteSeleccionado === p.id)}
-                                    zIndexOffset={integranteSeleccionado === p.id ? 1000 : 0}
-                                >
-                                    <Popup>
-                                        <div className="text-zinc-900 text-xs font-sans space-y-0.5">
-                                            <p className="font-black">{p.apodo || p.nombre || 'Viajero'}</p>
-                                            <p className="text-[11px] text-zinc-600">
-                                                Última señal: {ubi.hora}
-                                                {ubi.precision ? ` · ±${ubi.precision}m` : ''}
-                                            </p>
-                                            {ubi.estadoAlerta === 'esperando_rescate' && (
-                                                <p className="text-[11px] font-bold text-rose-600">
-                                                    🆘 Pide que lo pasen a buscar acá
-                                                </p>
-                                            )}
-                                            {ubi.estadoAlerta === 'volviendo_hospedaje' && (
-                                                <p className="text-[11px] font-bold text-amber-600">
-                                                    🚶 Volviendo{ubi.destinoNombre ? ` a ${ubi.destinoNombre}` : ''}
-                                                </p>
-                                            )}
+                                                <a
+                                                    href={`https://www.google.com/maps/dir/?api=1&destination=${ubi.lat},${ubi.lng}`}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    className="px-3 py-1.5 bg-zinc-100 hover:bg-white text-zinc-950 font-black text-[11px] uppercase tracking-wider rounded-xl no-underline"
+                                                >
+                                                    Cómo llegar
+                                                </a>
+                                            </div>
                                         </div>
-                                    </Popup>
-                                </Marker>
-                            );
-                        })}
-
-                        {puntosBase.map((punto) => {
-                            const posVisualPunto = obtenerPosicionVisualMarcador(
-                                punto?.lat,
-                                punto?.lng,
-                                `punto_${punto?.id}`,
-                                todosLosMarcadores
-                            );
-                            if (!posVisualPunto) return null;
-
-                            const urlComoLlegar = `https://www.google.com/maps/dir/?api=1&destination=${punto.lat},${punto.lng}`;
-
-                            return (
-                                <Marker
-                                    key={punto.id}
-                                    position={posVisualPunto}
-                                    icon={crearPinPuntoBase(punto)}
-                                >
-                                    <Popup>
-                                        <div className="text-zinc-900 text-xs font-sans space-y-1.5 min-w-[150px]">
-                                            <p className="font-black">{punto.nombre}</p>
-                                            <p className="text-[11px] text-zinc-600">
-                                                Cargado por {punto.creadoPor || 'Viajero'} · {punto.hora || ''}
-                                            </p>
-                                            <a
-                                                href={urlComoLlegar}
-                                                target="_blank"
-                                                rel="noopener noreferrer"
-                                                className="inline-block mt-1 px-2.5 py-1 bg-sky-600 text-white font-bold text-[11px] rounded-lg no-underline"
-                                            >
-                                                Cómo llegar en Maps
-                                            </a>
-                                        </div>
-                                    </Popup>
-                                </Marker>
-                            );
-                        })}
-                    </MapContainer>
-                </div>
-                <p className="text-[10px] text-zinc-500 text-center">
-                    Tocá un integrante arriba para centrar su última ubicación o usá &ldquo;Ver grupo&rdquo;.
-                </p>
-            </div>
-            {/* HOSPEDAJE Y PUNTOS DE ENCUENTRO */}
-            <div className="bg-zinc-900/90 border border-zinc-800 rounded-3xl p-4 sm:p-5 space-y-4 shadow-xl">
-                <div className="flex items-center justify-between border-b border-zinc-800/80 pb-2">
-                    <h3 className="text-xs font-extrabold text-sky-400 uppercase tracking-widest">
-                        Hospedaje y Puntos de Encuentro
-                    </h3>
-                    <span className="text-[10px] text-zinc-400">
-                        Funciona offline si guardaste el mapa
-                    </span>
-                </div>
-
-                <div className="space-y-2.5">
-                    <div className="flex items-center gap-2">
-                        <select
-                            value={tipoPunto}
-                            onChange={(e) => setTipoPunto(e.target.value)}
-                            className="flex-1 min-w-0 bg-zinc-950 border border-zinc-800 text-zinc-200 text-xs font-bold rounded-xl px-3 py-2.5"
-                        >
-                            <option value="hospedaje">🏠 Hospedaje</option>
-                            <option value="encuentro">📍 Punto de encuentro</option>
-                        </select>
-
-                        <button
-                            type="button"
-                            onClick={handleGuardarPuntoActual}
-                            disabled={guardandoPunto}
-                            className="px-4 py-2.5 bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-zinc-950 font-black text-xs uppercase tracking-wider rounded-xl transition-all cursor-pointer shrink-0"
-                        >
-                            {guardandoPunto ? 'Guardando...' : 'Guardar ubicacion'}
-                        </button>
-                    </div>
-
-                    <input
-                        type="text"
-                        value={nombrePunto}
-                        onChange={(e) => setNombrePunto(e.target.value)}
-                        onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                                e.preventDefault();
-                                handleGuardarPuntoActual();
-                            }
-                        }}
-                        enterKeyHint="done"
-                        placeholder="Nombre del lugar (ej: Depto centro, Recital)..."
-                        className="w-full min-w-0 bg-zinc-950 border border-zinc-800 text-white placeholder:text-zinc-500 text-xs rounded-xl px-3 py-2.5"
-                    />
-                    <input
-                        type="text"
-                        value={direccionPunto}
-                        onChange={(e) => setDireccionPunto(e.target.value)}
-                        onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                                e.preventDefault();
-                                handleGuardarPuntoActual();
-                            }
-                        }}
-                        enterKeyHint="done"
-                        placeholder="Dirección para Taxi Card (opcional; se autocompleta con red)..."
-                        className="w-full min-w-0 bg-zinc-950 border border-zinc-800 text-white placeholder:text-zinc-500 text-xs rounded-xl px-3 py-2.5"
-                    />
-                </div>
-                {puntosBase.length > 0 && (
-                    <div className="space-y-2">
-                        {puntosBase.map((punto) => {
-                            const urlMaps = `https://www.google.com/maps/dir/?api=1&destination=${punto.lat},${punto.lng}`;
-                            return (
-                                <div
-                                    key={punto.id}
-                                    className="p-3 bg-zinc-950/70 border border-zinc-800/80 rounded-2xl flex flex-wrap items-center justify-between gap-2"
-                                >
-                                    <div>
-                                        <p className="text-xs font-bold text-white">
-                                            {punto.tipo === 'hospedaje' ? '🏠' : '📍'} {punto.nombre}
-                                        </p>
-                                        {punto.direccion && (
-                                            <p className="text-[11px] text-zinc-300">{punto.direccion}</p>
-                                        )}
-                                        <p className="text-[10px] text-zinc-400">
-                                            Por {punto.creadoPor || 'Viajero'} · {punto.hora || ''}
-                                        </p>
-                                    </div>
-
-                                    <div className="flex flex-wrap items-center gap-2">
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                if (typeof punto.lat !== 'number' || typeof punto.lng !== 'number') return;
-                                                setCentroMapa([punto.lat, punto.lng]);
-                                                setDisparoCentro((n) => n + 1);
-                                                document.getElementById('mapa-grupo-seguridad')?.scrollIntoView({
-                                                    behavior: 'smooth',
-                                                    block: 'center',
-                                                });
-                                            }}
-                                            className="px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-bold rounded-xl cursor-pointer"
-                                        >
-                                            Ver en mapa
-                                        </button>
-
-                                        <button
-                                            type="button"
-                                            onClick={() => setTaxiCardPunto(punto)}
-                                            className="px-3 py-1.5 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-[11px] font-bold rounded-xl cursor-pointer"
-                                        >
-                                            Taxi Card
-                                        </button>
-                                        <a
-                                            href={urlMaps}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            className="px-3 py-1.5 bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-300 text-[11px] font-bold rounded-xl no-underline"
-                                        >
-                                            Cómo llegar
-                                        </a>
-                                        <button
-                                            type="button"
-                                            onClick={() => handleEliminarPunto(punto.id)}
-                                            onBlur={() => {
-                                                if (confirmarBorrarPuntoId === punto.id) {
-                                                    setConfirmarBorrarPuntoId(null);
-                                                }
-                                            }}
-                                            className={`px-3 py-1.5 text-[11px] font-bold rounded-xl border transition-all cursor-pointer ${confirmarBorrarPuntoId === punto.id
-                                                ? 'bg-rose-500/25 border-rose-500/60 text-rose-200'
-                                                : 'bg-zinc-900 hover:bg-rose-500/10 border-zinc-800 hover:border-rose-500/30 text-zinc-400 hover:text-rose-300'
-                                                }`}
-                                        >
-                                            {confirmarBorrarPuntoId === punto.id ? 'Confirmar' : 'Borrar'}
-                                        </button>
-                                    </div>
+                                    )}
                                 </div>
                             );
                         })}
                     </div>
-                )}
-                {/* MODAL TAXI CARD */}
-                {taxiCardPunto && (
-                    <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-sm flex items-center justify-center p-4">
-                        <div className="w-full max-w-md bg-zinc-950 border-2 border-amber-400 rounded-3xl p-6 space-y-5 shadow-2xl">
-                            <div className="flex items-center justify-between">
-                                <span className="text-xs font-black uppercase tracking-widest text-amber-400 flex items-center gap-1.5">
-                                    <CarTaxiFront className="w-4 h-4" />
-                                    Taxi Card / Destino
-                                </span>
-                                <button
-                                    type="button"
-                                    onClick={() => setTaxiCardPunto(null)}
-                                    className="p-2 rounded-xl bg-zinc-900 text-zinc-300 hover:text-white cursor-pointer"
-                                    aria-label="Cerrar Taxi Card"
-                                >
-                                    <X className="w-5 h-5" />
-                                </button>
-                            </div>
+                );
+            })()}
+            <div
 
-                            <div className="bg-white text-zinc-950 rounded-2xl p-5 space-y-3">
-                                <p className="text-xs font-extrabold uppercase tracking-wider text-zinc-500">
-                                    Por favor, lléveme a:
-                                </p>
-                                <p className="text-2xl font-black leading-tight">
-                                    {taxiCardPunto.nombre}
-                                </p>
-                                {taxiCardPunto.direccion ? (
-                                    <p className="text-lg font-bold text-zinc-800 leading-snug">
-                                        {taxiCardPunto.direccion}
-                                    </p>
-                                ) : (
-                                    <p className="text-xs font-semibold text-zinc-500">
-                                        Sin dirección escrita cargada
-                                    </p>
-                                )}
-                                <p className="text-xs font-mono text-zinc-600 pt-2 border-t border-zinc-200">
-                                    {typeof taxiCardPunto.lat === 'number' && typeof taxiCardPunto.lng === 'number'
-                                        ? `GPS: ${taxiCardPunto.lat.toFixed(5)}, ${taxiCardPunto.lng.toFixed(5)}`
-                                        : 'GPS no disponible'}
-                                </p>
-                            </div>
+                id="mapa-grupo-seguridad"
+                className="w-full rounded-2xl overflow-hidden border border-zinc-800 relative z-0"
+                style={{ height: '350px' }}
+            >
+                <MapContainer
+                    center={centroMapa}
+                    zoom={13}
+                    scrollWheelZoom={false}
+                    style={{ height: '100%', width: '100%' }}
+                >
+                    <TileLayer
+                        attribution="&copy; OpenStreetMap contributors"
+                        url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+                    />
+                    <ControlMapa
+                        target={centroMapa}
+                        disparoCentro={disparoCentro}
+                        boundsGrupo={coordsActivas}
+                        disparoBounds={disparoBounds}
+                    />
+                    {enModoAlerta &&
+                        miUbicacion &&
+                        typeof miUbicacion.lat === 'number' &&
+                        puntoMasCercano && (
+                            <Polyline
+                                positions={[
+                                    [miUbicacion.lat, miUbicacion.lng],
+                                    [puntoMasCercano.lat, puntoMasCercano.lng],
+                                ]}
+                                pathOptions={{
+                                    color: '#f43f5e',
+                                    weight: 4,
+                                    dashArray: '8, 8',
+                                }}
+                            />
+                        )}
 
-                            <button
-                                type="button"
-                                onClick={() => setTaxiCardPunto(null)}
-                                className="w-full py-3 bg-zinc-800 hover:bg-zinc-700 text-white font-bold text-xs uppercase tracking-wider rounded-xl cursor-pointer"
+                    {participantes.map((p) => {
+                        const ubi = ubicaciones[p.id];
+                        if (!ubi) return null;
+
+                        const posVisual = obtenerPosicionVisualMarcador(
+                            ubi.lat,
+                            ubi.lng,
+                            `user_${p.id}`,
+                            todosLosMarcadores
+                        );
+                        if (!posVisual) return null;
+
+                        return (
+                            <Marker
+                                key={p.id}
+                                position={posVisual}
+                                icon={crearPinAvatar(p, integranteSeleccionado === p.id)}
+                                zIndexOffset={integranteSeleccionado === p.id ? 1000 : 0}
                             >
-                                Cerrar tarjeta
-                            </button>
-                        </div>
-                    </div>
-                )}
+                                <Popup>
+                                    <div className="text-zinc-900 text-xs font-sans space-y-0.5">
+                                        <p className="font-black">{p.apodo || p.nombre || 'Viajero'}</p>
+                                        <p className="text-[11px] text-zinc-600">
+                                            Última señal: {ubi.hora}
+                                            {ubi.precision ? ` · ±${ubi.precision}m` : ''}
+                                        </p>
+                                        {ubi.estadoAlerta === 'esperando_rescate' && (
+                                            <p className="text-[11px] font-bold text-rose-600">
+                                                🆘 Pide que lo pasen a buscar acá
+                                            </p>
+                                        )}
+                                        {ubi.estadoAlerta === 'volviendo_hospedaje' && (
+                                            <p className="text-[11px] font-bold text-amber-600">
+                                                🚶 Volviendo{ubi.destinoNombre ? ` a ${ubi.destinoNombre}` : ''}
+                                            </p>
+                                        )}
+                                    </div>
+                                </Popup>
+                            </Marker>
+                        );
+                    })}
+
+                    {puntosBase.map((punto) => {
+                        const posVisualPunto = obtenerPosicionVisualMarcador(
+                            punto?.lat,
+                            punto?.lng,
+                            `punto_${punto?.id}`,
+                            todosLosMarcadores
+                        );
+                        if (!posVisualPunto) return null;
+
+                        const urlComoLlegar = `https://www.google.com/maps/dir/?api=1&destination=${punto.lat},${punto.lng}`;
+
+                        return (
+                            <Marker
+                                key={punto.id}
+                                position={posVisualPunto}
+                                icon={crearPinPuntoBase(punto)}
+                            >
+                                <Popup>
+                                    <div className="text-zinc-900 text-xs font-sans space-y-1.5 min-w-[150px]">
+                                        <p className="font-black">{punto.nombre}</p>
+                                        <p className="text-[11px] text-zinc-600">
+                                            Cargado por {punto.creadoPor || 'Viajero'} · {punto.hora || ''}
+                                        </p>
+                                        <a
+                                            href={urlComoLlegar}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="inline-block mt-1 px-2.5 py-1 bg-sky-600 text-white font-bold text-[11px] rounded-lg no-underline"
+                                        >
+                                            Cómo llegar en Maps
+                                        </a>
+                                    </div>
+                                </Popup>
+                            </Marker>
+                        );
+                    })}
+                </MapContainer>
+            </div>
+            <p className="text-[10px] text-zinc-500 text-center">
+                Tocá un integrante arriba para centrar su última ubicación o usá &ldquo;Ver grupo&rdquo;.
+            </p>
+        
+        {/* HOSPEDAJE Y PUNTOS DE ENCUENTRO */ }
+    <div className="bg-zinc-900/90 border border-zinc-800 rounded-3xl p-4 sm:p-5 space-y-4 shadow-xl">
+        <div className="flex items-center justify-between border-b border-zinc-800/80 pb-2">
+            <h3 className="text-xs font-extrabold text-sky-400 uppercase tracking-widest">
+                Hospedaje y Puntos de Encuentro
+            </h3>
+            <span className="text-[10px] text-zinc-400">
+                Funciona offline si guardaste el mapa
+            </span>
+        </div>
+
+        <div className="space-y-2.5">
+            <div className="flex items-center gap-2">
+                <select
+                    value={tipoPunto}
+                    onChange={(e) => setTipoPunto(e.target.value)}
+                    className="flex-1 min-w-0 bg-zinc-950 border border-zinc-800 text-zinc-200 text-xs font-bold rounded-xl px-3 py-2.5"
+                >
+                    <option value="hospedaje">🏠 Hospedaje</option>
+                    <option value="encuentro">📍 Punto de encuentro</option>
+                </select>
+
+                <button
+                    type="button"
+                    onClick={handleGuardarPuntoActual}
+                    disabled={guardandoPunto}
+                    className="px-4 py-2.5 bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-zinc-950 font-black text-xs uppercase tracking-wider rounded-xl transition-all cursor-pointer shrink-0"
+                >
+                    {guardandoPunto ? 'Guardando...' : 'Guardar ubicacion'}
+                </button>
             </div>
 
-            {/* 3. CONTACTOS DE EMERGENCIA Y CREDENCIAL */}
-            <div className="bg-zinc-900/90 border border-zinc-800 rounded-3xl p-4 sm:p-5 space-y-4 shadow-xl">
-                <div className="flex items-center justify-between pb-2 border-b border-zinc-800/80">
-                    <div className="flex items-center gap-2">
-                        <PhoneCall className="w-4 h-4 text-amber-400" />
-                        <h3 className="text-xs font-extrabold text-amber-400 uppercase tracking-widest">
-                            Contactos de Emergencia y Asistencia
-                        </h3>
-                    </div>
-                    <span className="text-[10px] text-zinc-400">
-                        Útiles en destino
-                    </span>
-                </div>
-
-                <div className="space-y-2.5">
-                    <div className="p-3.5 bg-zinc-950/60 border border-zinc-800/80 rounded-2xl flex items-center justify-between gap-2">
-                        <div className="space-y-0.5">
-                            <span className="text-[10px] font-bold text-amber-400 uppercase tracking-wider">
-                                Asistencia Médica
-                            </span>
-                            <p className="text-xs font-bold text-white">Seguro de Viaje (Global Assistance)</p>
-                            <p className="text-xs font-black text-zinc-300 mt-0.5">+54 11 5555-1234</p>
-                        </div>
-                        <a
-                            href="tel:+541155551234"
-                            className="px-3.5 py-2 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-400 text-xs font-bold rounded-xl transition-all flex items-center gap-1.5 shrink-0"
+            <input
+                type="text"
+                value={nombrePunto}
+                onChange={(e) => setNombrePunto(e.target.value)}
+                onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleGuardarPuntoActual();
+                    }
+                }}
+                enterKeyHint="done"
+                placeholder="Nombre del lugar (ej: Depto centro, Recital)..."
+                className="w-full min-w-0 bg-zinc-950 border border-zinc-800 text-white placeholder:text-zinc-500 text-xs rounded-xl px-3 py-2.5"
+            />
+            <input
+                type="text"
+                value={direccionPunto}
+                onChange={(e) => setDireccionPunto(e.target.value)}
+                onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleGuardarPuntoActual();
+                    }
+                }}
+                enterKeyHint="done"
+                placeholder="Dirección para Taxi Card (opcional; se autocompleta con red)..."
+                className="w-full min-w-0 bg-zinc-950 border border-zinc-800 text-white placeholder:text-zinc-500 text-xs rounded-xl px-3 py-2.5"
+            />
+        </div>
+        {puntosBase.length > 0 && (
+            <div className="space-y-2">
+                {puntosBase.map((punto) => {
+                    const urlMaps = `https://www.google.com/maps/dir/?api=1&destination=${punto.lat},${punto.lng}`;
+                    return (
+                        <div
+                            key={punto.id}
+                            className="p-3 bg-zinc-950/70 border border-zinc-800/80 rounded-2xl flex flex-wrap items-center justify-between gap-2"
                         >
-                            <PhoneCall className="w-3.5 h-3.5" /> Llamar
-                        </a>
-                    </div>
-
-                    <div className="p-3.5 bg-zinc-950/60 border border-zinc-800/80 rounded-2xl flex items-center justify-between gap-2">
-                        <div className="space-y-0.5">
-                            <span className="text-[10px] font-bold text-emerald-400 uppercase tracking-wider">
-                                Familiar / Emergencia Casa
-                            </span>
-                            <p className="text-xs font-bold text-white">Contacto de Confianza</p>
-                            <p className="text-xs font-black text-zinc-300 mt-0.5">+54 9 11 4444-5678</p>
-                        </div>
-                        <a
-                            href="tel:+5491144445678"
-                            className="px-3.5 py-2 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 text-xs font-bold rounded-xl transition-all flex items-center gap-1.5 shrink-0"
-                        >
-                            <PhoneCall className="w-3.5 h-3.5" /> Llamar
-                        </a>
-                    </div>
-                </div>
-
-                {/* TARJETA DE ASISTENCIA AL VIAJERO */}
-                <div className="bg-gradient-to-br from-zinc-900 via-zinc-900 to-zinc-950 border-2 border-amber-500/40 rounded-3xl p-5 space-y-4 shadow-2xl relative overflow-hidden">
-                    <div className="absolute -right-6 -bottom-6 w-32 h-32 bg-amber-500/5 rounded-full blur-2xl pointer-events-none" />
-
-                    <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                            <div className="p-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-400">
-                                <ShieldAlert className="w-4 h-4" />
-                            </div>
-                            <span className="text-[10px] font-black text-amber-400 uppercase tracking-widest">
-                                Asistencia Médica Internacional
-                            </span>
-                        </div>
-                        <span className="text-[10px] bg-amber-500/20 text-amber-300 px-2.5 py-1 rounded-full font-extrabold shrink-0">
-                            Póliza Activa
-                        </span>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-zinc-950/70 border border-zinc-800/80 rounded-2xl p-4">
-                        <div>
-                            <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">
-                                Empresa / Aseguradora
-                            </p>
-                            <p className="text-xs font-black text-white mt-0.5">
-                                Assist Card / Universal Assistance
-                            </p>
-                        </div>
-                        <div>
-                            <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">
-                                Nro. de Póliza / Contrato
-                            </p>
-                            <div className="flex items-center gap-2 mt-0.5">
-                                <p className="text-xs font-black text-amber-400 tracking-wider">
-                                    AR-99887766-01
+                            <div>
+                                <p className="text-xs font-bold text-white">
+                                    {punto.tipo === 'hospedaje' ? '🏠' : '📍'} {punto.nombre}
                                 </p>
+                                {punto.direccion && (
+                                    <p className="text-[11px] text-zinc-300">{punto.direccion}</p>
+                                )}
+                                <p className="text-[10px] text-zinc-400">
+                                    Por {punto.creadoPor || 'Viajero'} · {punto.hora || ''}
+                                </p>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2">
                                 <button
                                     type="button"
-                                    onClick={handleCopiarPoliza}
-                                    className="p-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-amber-300 transition-colors cursor-pointer"
-                                    title="Copiar número de póliza"
-                                    aria-label="Copiar número de póliza"
+                                    onClick={() => {
+                                        if (typeof punto.lat !== 'number' || typeof punto.lng !== 'number') return;
+                                        setCentroMapa([punto.lat, punto.lng]);
+                                        setDisparoCentro((n) => n + 1);
+                                        document.getElementById('mapa-grupo-seguridad')?.scrollIntoView({
+                                            behavior: 'smooth',
+                                            block: 'center',
+                                        });
+                                    }}
+                                    className="px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-bold rounded-xl cursor-pointer"
                                 >
-                                    {copiadoPoliza ? (
-                                        <Check className="w-3.5 h-3.5 text-emerald-400" />
-                                    ) : (
-                                        <Copy className="w-3.5 h-3.5" />
-                                    )}
+                                    Ver en mapa
+                                </button>
+
+                                <button
+                                    type="button"
+                                    onClick={() => setTaxiCardPunto(punto)}
+                                    className="px-3 py-1.5 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-[11px] font-bold rounded-xl cursor-pointer"
+                                >
+                                    Taxi Card
+                                </button>
+                                <a
+                                    href={urlMaps}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="px-3 py-1.5 bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-300 text-[11px] font-bold rounded-xl no-underline"
+                                >
+                                    Cómo llegar
+                                </a>
+                                <button
+                                    type="button"
+                                    onClick={() => handleEliminarPunto(punto.id)}
+                                    onBlur={() => {
+                                        if (confirmarBorrarPuntoId === punto.id) {
+                                            setConfirmarBorrarPuntoId(null);
+                                        }
+                                    }}
+                                    className={`px-3 py-1.5 text-[11px] font-bold rounded-xl border transition-all cursor-pointer ${confirmarBorrarPuntoId === punto.id
+                                        ? 'bg-rose-500/25 border-rose-500/60 text-rose-200'
+                                        : 'bg-zinc-900 hover:bg-rose-500/10 border-zinc-800 hover:border-rose-500/30 text-zinc-400 hover:text-rose-300'
+                                        }`}
+                                >
+                                    {confirmarBorrarPuntoId === punto.id ? 'Confirmar' : 'Borrar'}
                                 </button>
                             </div>
                         </div>
-                    </div>
-
-                    {mostrarInfoPoliza && (
-                        <div className="p-3.5 rounded-2xl bg-zinc-950/90 border border-amber-500/25 text-xs text-zinc-300 space-y-1">
-                            <p className="font-bold text-amber-300">Detalle de cobertura rápida</p>
-                            <p className="text-[11px] text-zinc-400">
-                                Tené a mano el número de póliza <span className="text-zinc-200 font-semibold">AR-99887766-01</span> y el pasaporte/DNI al comunicarte con la central.
-                            </p>
-                        </div>
-                    )}
-
-                    <div className="flex flex-col sm:flex-row gap-2 pt-1">
-                        <a
-                            href="tel:+18005550199"
-                            className="flex-1 py-3 bg-amber-500 hover:bg-amber-400 text-zinc-950 font-black text-xs uppercase tracking-wider rounded-xl shadow-lg shadow-amber-500/15 transition-all flex items-center justify-center gap-2 cursor-pointer"
-                        >
-                            <PhoneCall className="w-4 h-4 stroke-[2.5]" /> Llamar a Central Médica
-                        </a>
+                    );
+                })}
+            </div>
+        )}
+        {/* MODAL TAXI CARD */}
+        {taxiCardPunto && (
+            <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-sm flex items-center justify-center p-4">
+                <div className="w-full max-w-md bg-zinc-950 border-2 border-amber-400 rounded-3xl p-6 space-y-5 shadow-2xl">
+                    <div className="flex items-center justify-between">
+                        <span className="text-xs font-black uppercase tracking-widest text-amber-400 flex items-center gap-1.5">
+                            <CarTaxiFront className="w-4 h-4" />
+                            Taxi Card / Destino
+                        </span>
                         <button
                             type="button"
-                            onClick={() => setMostrarInfoPoliza((prev) => !prev)}
-                            className="px-4 py-3 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-bold text-xs uppercase tracking-wider rounded-xl transition-all cursor-pointer flex items-center justify-center gap-1.5"
+                            onClick={() => setTaxiCardPunto(null)}
+                            className="p-2 rounded-xl bg-zinc-900 text-zinc-300 hover:text-white cursor-pointer"
+                            aria-label="Cerrar Taxi Card"
                         >
-                            <FileText className="w-3.5 h-3.5 text-amber-400" />
-                            {mostrarInfoPoliza ? 'Ocultar Póliza' : 'Ver Póliza'}
+                            <X className="w-5 h-5" />
+                        </button>
+                    </div>
+
+                    <div className="bg-white text-zinc-950 rounded-2xl p-5 space-y-3">
+                        <p className="text-xs font-extrabold uppercase tracking-wider text-zinc-500">
+                            Por favor, lléveme a:
+                        </p>
+                        <p className="text-2xl font-black leading-tight">
+                            {taxiCardPunto.nombre}
+                        </p>
+                        {taxiCardPunto.direccion ? (
+                            <p className="text-lg font-bold text-zinc-800 leading-snug">
+                                {taxiCardPunto.direccion}
+                            </p>
+                        ) : (
+                            <p className="text-xs font-semibold text-zinc-500">
+                                Sin dirección escrita cargada
+                            </p>
+                        )}
+                        <p className="text-xs font-mono text-zinc-600 pt-2 border-t border-zinc-200">
+                            {typeof taxiCardPunto.lat === 'number' && typeof taxiCardPunto.lng === 'number'
+                                ? `GPS: ${taxiCardPunto.lat.toFixed(5)}, ${taxiCardPunto.lng.toFixed(5)}`
+                                : 'GPS no disponible'}
+                        </p>
+                    </div>
+
+                    <button
+                        type="button"
+                        onClick={() => setTaxiCardPunto(null)}
+                        className="w-full py-3 bg-zinc-800 hover:bg-zinc-700 text-white font-bold text-xs uppercase tracking-wider rounded-xl cursor-pointer"
+                    >
+                        Cerrar tarjeta
+                    </button>
+                </div>
+            </div>
+        )}
+    </div>
+
+    {/* 3. CONTACTOS DE EMERGENCIA Y CREDENCIAL */ }
+    <div className="bg-zinc-900/90 border border-zinc-800 rounded-3xl p-4 sm:p-5 space-y-4 shadow-xl">
+        <div className="flex items-center justify-between pb-2 border-b border-zinc-800/80">
+            <div className="flex items-center gap-2">
+                <PhoneCall className="w-4 h-4 text-amber-400" />
+                <h3 className="text-xs font-extrabold text-amber-400 uppercase tracking-widest">
+                    Contactos de Emergencia y Asistencia
+                </h3>
+            </div>
+            <span className="text-[10px] text-zinc-400">
+                Útiles en destino
+            </span>
+        </div>
+
+        <div className="space-y-2.5">
+            <div className="p-3.5 bg-zinc-950/60 border border-zinc-800/80 rounded-2xl flex items-center justify-between gap-2">
+                <div className="space-y-0.5">
+                    <span className="text-[10px] font-bold text-amber-400 uppercase tracking-wider">
+                        Asistencia Médica
+                    </span>
+                    <p className="text-xs font-bold text-white">Seguro de Viaje (Global Assistance)</p>
+                    <p className="text-xs font-black text-zinc-300 mt-0.5">+54 11 5555-1234</p>
+                </div>
+                <a
+                    href="tel:+541155551234"
+                    className="px-3.5 py-2 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-400 text-xs font-bold rounded-xl transition-all flex items-center gap-1.5 shrink-0"
+                >
+                    <PhoneCall className="w-3.5 h-3.5" /> Llamar
+                </a>
+            </div>
+
+            <div className="p-3.5 bg-zinc-950/60 border border-zinc-800/80 rounded-2xl flex items-center justify-between gap-2">
+                <div className="space-y-0.5">
+                    <span className="text-[10px] font-bold text-emerald-400 uppercase tracking-wider">
+                        Familiar / Emergencia Casa
+                    </span>
+                    <p className="text-xs font-bold text-white">Contacto de Confianza</p>
+                    <p className="text-xs font-black text-zinc-300 mt-0.5">+54 9 11 4444-5678</p>
+                </div>
+                <a
+                    href="tel:+5491144445678"
+                    className="px-3.5 py-2 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 text-xs font-bold rounded-xl transition-all flex items-center gap-1.5 shrink-0"
+                >
+                    <PhoneCall className="w-3.5 h-3.5" /> Llamar
+                </a>
+            </div>
+        </div>
+
+        {/* TARJETA DE ASISTENCIA AL VIAJERO */}
+        <div className="bg-gradient-to-br from-zinc-900 via-zinc-900 to-zinc-950 border-2 border-amber-500/40 rounded-3xl p-5 space-y-4 shadow-2xl relative overflow-hidden">
+            <div className="absolute -right-6 -bottom-6 w-32 h-32 bg-amber-500/5 rounded-full blur-2xl pointer-events-none" />
+
+            <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                    <div className="p-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-400">
+                        <ShieldAlert className="w-4 h-4" />
+                    </div>
+                    <span className="text-[10px] font-black text-amber-400 uppercase tracking-widest">
+                        Asistencia Médica Internacional
+                    </span>
+                </div>
+                <span className="text-[10px] bg-amber-500/20 text-amber-300 px-2.5 py-1 rounded-full font-extrabold shrink-0">
+                    Póliza Activa
+                </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-zinc-950/70 border border-zinc-800/80 rounded-2xl p-4">
+                <div>
+                    <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">
+                        Empresa / Aseguradora
+                    </p>
+                    <p className="text-xs font-black text-white mt-0.5">
+                        Assist Card / Universal Assistance
+                    </p>
+                </div>
+                <div>
+                    <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">
+                        Nro. de Póliza / Contrato
+                    </p>
+                    <div className="flex items-center gap-2 mt-0.5">
+                        <p className="text-xs font-black text-amber-400 tracking-wider">
+                            AR-99887766-01
+                        </p>
+                        <button
+                            type="button"
+                            onClick={handleCopiarPoliza}
+                            className="p-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-amber-300 transition-colors cursor-pointer"
+                            title="Copiar número de póliza"
+                            aria-label="Copiar número de póliza"
+                        >
+                            {copiadoPoliza ? (
+                                <Check className="w-3.5 h-3.5 text-emerald-400" />
+                            ) : (
+                                <Copy className="w-3.5 h-3.5" />
+                            )}
                         </button>
                     </div>
                 </div>
             </div>
+
+            {mostrarInfoPoliza && (
+                <div className="p-3.5 rounded-2xl bg-zinc-950/90 border border-amber-500/25 text-xs text-zinc-300 space-y-1">
+                    <p className="font-bold text-amber-300">Detalle de cobertura rápida</p>
+                    <p className="text-[11px] text-zinc-400">
+                        Tené a mano el número de póliza <span className="text-zinc-200 font-semibold">AR-99887766-01</span> y el pasaporte/DNI al comunicarte con la central.
+                    </p>
+                </div>
+            )}
+
+            <div className="flex flex-col sm:flex-row gap-2 pt-1">
+                <a
+                    href="tel:+18005550199"
+                    className="flex-1 py-3 bg-amber-500 hover:bg-amber-400 text-zinc-950 font-black text-xs uppercase tracking-wider rounded-xl shadow-lg shadow-amber-500/15 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                >
+                    <PhoneCall className="w-4 h-4 stroke-[2.5]" /> Llamar a Central Médica
+                </a>
+                <button
+                    type="button"
+                    onClick={() => setMostrarInfoPoliza((prev) => !prev)}
+                    className="px-4 py-3 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-bold text-xs uppercase tracking-wider rounded-xl transition-all cursor-pointer flex items-center justify-center gap-1.5"
+                >
+                    <FileText className="w-3.5 h-3.5 text-amber-400" />
+                    {mostrarInfoPoliza ? 'Ocultar Póliza' : 'Ver Póliza'}
+                </button>
+            </div>
         </div>
+    </div>
+        </div >
     );
 };
 

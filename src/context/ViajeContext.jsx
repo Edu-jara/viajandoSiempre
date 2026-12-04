@@ -357,8 +357,11 @@ export const ViajeProvider = ({ children }) => {
 
         const estadoLimpio = datosUbicacion.estadoAlerta || 'normal';
         const destinoLimpio =
-            estadoLimpio === 'normal' ? '' : (datosUbicacion.destinoNombre || '').trim();
-
+            estadoLimpio === 'normal' ? '' : String(datosUbicacion.destinoNombre ?? '').trim();
+        const rescatistaIdLimpio =
+            estadoLimpio === 'normal' ? '' : String(datosUbicacion.rescatistaId ?? '').trim();
+        const rescatistaNombreLimpio =
+            estadoLimpio === 'normal' ? '' : String(datosUbicacion.rescatistaNombre ?? '').trim();
         const siguienteMapa = {
             ...ubicacionesMap,
             [idFinal]: {
@@ -371,6 +374,8 @@ export const ViajeProvider = ({ children }) => {
                 actualizadoEn: datosUbicacion.actualizadoEn || Date.now(),
                 estadoAlerta: estadoLimpio,
                 destinoNombre: destinoLimpio,
+                rescatistaId: rescatistaIdLimpio,
+                rescatistaNombre: rescatistaNombreLimpio,
             }
         };
 
