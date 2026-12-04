@@ -384,6 +384,7 @@ const SeguridadYMapaSection = () => {
 
     const [opcionMePerdi, setOpcionMePerdi] = useState(null); // null | 'yendo' | 'quedarse'
     const [destinoElegidoId, setDestinoElegidoId] = useState(null);
+    const [verPuntosSeguros, setVerPuntosSeguros] = useState(false);
 
 
     const todosLosMarcadores = useMemo(() => {
@@ -789,11 +790,15 @@ const SeguridadYMapaSection = () => {
 
     const handleActivarMePerdi = () => {
         setModoPerdidoAbierto(true);
-        setEstadoGPS('Elegí una opción abajo para avisar al grupo qué vas a hacer.');
+        setOpcionMePerdi(null);
+        setVerPuntosSeguros(false);
+        setEstadoGPS('Elegí qué vas a hacer para avisar al grupo.');
     };
 
     const handleYaEstoyBien = async () => {
         setModoPerdidoAbierto(false);
+        setOpcionMePerdi(null);
+        setDestinoElegidoId(null);
         if (miUbicacion) {
             const payloadNormal = {
                 ...miUbicacion,
@@ -804,12 +809,13 @@ const SeguridadYMapaSection = () => {
                 actualizadoEn: Date.now(),
                 estadoAlerta: 'normal',
                 destinoNombre: '',
+                rescatistaId: '',
+                rescatistaNombre: '',
             };
             await guardarYSincronizarUbicacion(payloadNormal);
         }
-        setEstadoGPS('Estado actualizado: ya estás bien.');
+        setEstadoGPS('Estado normal: ya estás bien.');
     };
-
     const handleTomarRescate = async (participantePerdido) => {
         const mapaActual =
             typeof ubicaciones !== 'undefined' && ubicaciones
@@ -987,13 +993,16 @@ const SeguridadYMapaSection = () => {
             {/* PANEL MODO REGRESO SEGURO ("ME PERDÍ") */}
             {enModoAlerta && (
                 <div className="bg-rose-950/35 border-2 border-rose-500/50 rounded-3xl p-4 sm:p-5 space-y-4 shadow-2xl">
+                    {/* Encabezado + Botón 1: Ya estoy bien */}
                     <div className="flex items-start justify-between gap-2">
                         <div>
                             <span className="text-[10px] font-black uppercase tracking-widest text-rose-300">
-                                Modo Regreso Seguro
+                                Asistencia de grupo
                             </span>
                             <h4 className="text-sm font-black text-white mt-0.5">
-                                Volvé a un punto seguro o avisá dónde estás
+                                {opcionMePerdi === 'yendo'
+                                    ? 'Elegí a qué punto seguro vas'
+                                    : '¿Qué vas a hacer? Avisá al grupo'}
                             </h4>
                         </div>
                         <button
@@ -1006,144 +1015,122 @@ const SeguridadYMapaSection = () => {
                         </button>
                     </div>
 
-                    {puntosConDistancia.length > 0 ? (
-                        <div className="space-y-2">
-                            {puntoMasCercano && (
-                                <div className="p-3 bg-zinc-950/80 border border-zinc-800 rounded-2xl flex flex-wrap items-center justify-between gap-2">
-                                    <div>
-                                        <p className="text-[10px] font-bold uppercase text-sky-400">
-                                            Punto más cercano {typeof puntoMasCercano.distancia === 'number' ? `· a ${formatearDistancia(puntoMasCercano.distancia)}` : ''}
-                                        </p>
-                                        <p className="text-xs font-black text-white">
-                                            {puntoMasCercano.tipo === 'hospedaje' ? '🏠' : '📍'} {puntoMasCercano.nombre}
-                                        </p>
-                                        {puntoMasCercano.direccion && (
-                                            <p className="text-[11px] text-zinc-400">{puntoMasCercano.direccion}</p>
-                                        )}
-                                    </div>
-                                    <div className="flex flex-wrap items-center gap-1.5">
-                                        <a
-                                            href={`https://www.google.com/maps/dir/?api=1&destination=${puntoMasCercano.lat},${puntoMasCercano.lng}&travelmode=walking`}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            className="px-3 py-1.5 bg-sky-500 hover:bg-sky-400 text-zinc-950 font-black text-[11px] rounded-xl no-underline"
-                                        >
-                                            Caminar (Maps)
-                                        </a>
-                                        <button
-                                            type="button"
-                                            onClick={() => setTaxiCardPunto(puntoMasCercano)}
-                                            className="px-3 py-1.5 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 font-bold text-[11px] rounded-xl flex items-center gap-1 cursor-pointer"
-                                        >
-                                            <CarTaxiFront className="w-3.5 h-3.5" />
-                                            Taxi Card
-                                        </button>
-                                    </div>
-                                </div>
-                            )}
-
-                            {hospedajeMasCercano && hospedajeMasCercano.id !== puntoMasCercano?.id && (
-                                <div className="p-3 bg-zinc-950/80 border border-zinc-800 rounded-2xl flex flex-wrap items-center justify-between gap-2">
-                                    <div>
-                                        <p className="text-[10px] font-bold uppercase text-emerald-400">
-                                            Hospedaje {typeof hospedajeMasCercano.distancia === 'number' ? `· a ${formatearDistancia(hospedajeMasCercano.distancia)}` : ''}
-                                        </p>
-                                        <p className="text-xs font-black text-white">
-                                            🏠 {hospedajeMasCercano.nombre}
-                                        </p>
-                                        {hospedajeMasCercano.direccion && (
-                                            <p className="text-[11px] text-zinc-400">{hospedajeMasCercano.direccion}</p>
-                                        )}
-                                    </div>
-                                    <div className="flex flex-wrap items-center gap-1.5">
-                                        <a
-                                            href={`https://www.google.com/maps/dir/?api=1&destination=${hospedajeMasCercano.lat},${hospedajeMasCercano.lng}&travelmode=walking`}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            className="px-3 py-1.5 bg-sky-500 hover:bg-sky-400 text-zinc-950 font-black text-[11px] rounded-xl no-underline"
-                                        >
-                                            Caminar (Maps)
-                                        </a>
-                                        <button
-                                            type="button"
-                                            onClick={() => setTaxiCardPunto(hospedajeMasCercano)}
-                                            className="px-3 py-1.5 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 font-bold text-[11px] rounded-xl flex items-center gap-1 cursor-pointer"
-                                        >
-                                            <CarTaxiFront className="w-3.5 h-3.5" />
-                                            Taxi Card
-                                        </button>
-                                    </div>
-                                </div>
-                            )}
-                        </div>
-                    ) : (
-                        <p className="text-xs text-zinc-300 bg-zinc-950/70 border border-zinc-800 rounded-2xl p-3">
-                            Todavía no hay puntos guardados. Podés avisar al grupo para que vean tu pin en el mapa y vayan a buscarte.
-                        </p>
-                    )}
-
-                    <div className="space-y-3">
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    setOpcionMePerdi('yendo');
-                                    setDestinoElegidoId(null);
-                                }}
-                                className={`py-2.5 px-3 rounded-xl text-xs font-black border transition-all cursor-pointer ${opcionMePerdi === 'yendo'
-                                    ? 'bg-amber-500 text-zinc-950 border-amber-400'
-                                    : 'bg-zinc-950 hover:bg-zinc-900 text-amber-300 border-amber-500/40'
+                    {/* Botones 2 y 3: Decisión principal */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setOpcionMePerdi('yendo');
+                            }}
+                            className={`py-3 px-3.5 rounded-2xl text-xs font-black border text-left transition-all cursor-pointer space-y-0.5 ${opcionMePerdi === 'yendo'
+                                ? 'bg-amber-500 text-zinc-950 border-amber-400'
+                                : 'bg-zinc-950 hover:bg-zinc-900 text-amber-300 border-amber-500/40'
+                                }`}
+                        >
+                            <span className="block">🚶 Voy hacia un punto seguro</span>
+                            <span
+                                className={`block text-[10px] font-semibold ${opcionMePerdi === 'yendo' ? 'text-zinc-900' : 'text-zinc-400'
                                     }`}
                             >
-                                🚶 Voy hacia un punto seguro
-                            </button>
+                                Elegir destino, ver ruta y avisar al grupo
+                            </span>
+                        </button>
 
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    setOpcionMePerdi('quedarse');
-                                    setDestinoElegidoId(null);
-                                    reportarPosicionYEstado('esperando_rescate', '');
-                                }}
-                                className={`py-2.5 px-3 rounded-xl text-xs font-black border transition-all cursor-pointer ${opcionMePerdi === 'quedarse'
-                                    ? 'bg-rose-500 text-white border-rose-400'
-                                    : 'bg-zinc-950 hover:bg-zinc-900 text-rose-300 border-rose-500/40'
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setOpcionMePerdi('quedarse');
+                                setDestinoElegidoId(null);
+                                reportarPosicionYEstado('esperando_rescate', '');
+                            }}
+                            className={`py-3 px-3.5 rounded-2xl text-xs font-black border text-left transition-all cursor-pointer space-y-0.5 ${opcionMePerdi === 'quedarse'
+                                ? 'bg-rose-500 text-white border-rose-400'
+                                : 'bg-zinc-950 hover:bg-zinc-900 text-rose-300 border-rose-500/40'
+                                }`}
+                        >
+                            <span className="block">🆘 Me quedo acá / Vengan a buscarme</span>
+                            <span
+                                className={`block text-[10px] font-semibold ${opcionMePerdi === 'quedarse' ? 'text-rose-100' : 'text-zinc-400'
                                     }`}
                             >
-                                🆘 Me quedo acá / Vengan a buscarme
-                            </button>
-                        </div>
-
-                        {opcionMePerdi === 'yendo' && (
-                            <div className="p-3 bg-zinc-950/80 border border-zinc-800 rounded-2xl space-y-2">
-                                <p className="text-[11px] font-bold text-zinc-300">
-                                    Elegí a cuál punto vas:
-                                </p>
-                                <div className="flex flex-wrap gap-2">
-                                    {puntosConDistancia.map((punto) => {
-                                        const activo = destinoElegidoId === punto.id;
-                                        return (
-                                            <button
-                                                key={punto.id}
-                                                type="button"
-                                                onClick={() => {
-                                                    setDestinoElegidoId(punto.id);
-                                                    reportarPosicionYEstado('volviendo_hospedaje', punto.nombre);
-                                                }}
-                                                className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${activo
-                                                    ? 'bg-emerald-500 text-zinc-950 border-emerald-400'
-                                                    : 'bg-zinc-900 hover:bg-zinc-800 text-white border-zinc-700'
-                                                    }`}
-                                            >
-                                                {punto.tipo === 'hospedaje' ? '🏠' : '📍'} {punto.nombre}
-                                                {typeof punto.distancia === 'number' ? ` (${formatearDistancia(punto.distancia)})` : ''}
-                                            </button>
-                                        );
-                                    })}
-                                </div>
-                            </div>
-                        )}
+                                Enviar ubicación exacta y esperar rescate
+                            </span>
+                        </button>
                     </div>
+
+                    {/* Paso 2: Solo si tocó "Voy hacia un punto seguro", muestra los puntos UNA sola vez */}
+                    {opcionMePerdi === 'yendo' && (
+                        <div className="space-y-2.5 pt-1">
+                            {puntosConDistancia.length > 0 ? (
+                                puntosConDistancia.map((punto) => {
+                                    const activo = destinoElegidoId === punto.id;
+                                    return (
+                                        <div
+                                            key={punto.id}
+                                            className={`p-3 rounded-2xl border transition-all space-y-2.5 ${activo
+                                                ? 'bg-emerald-950/40 border-emerald-500/60'
+                                                : 'bg-zinc-950/85 border-zinc-800'
+                                                }`}
+                                        >
+                                            <div className="flex flex-wrap items-start justify-between gap-2">
+                                                <div>
+                                                    <p className="text-[10px] font-bold uppercase text-sky-400">
+                                                        {punto.tipo === 'hospedaje' ? 'Hospedaje' : 'Punto seguro'}
+                                                        {typeof punto.distancia === 'number'
+                                                            ? ` · a ${formatearDistancia(punto.distancia)}`
+                                                            : ''}
+                                                    </p>
+                                                    <p className="text-xs font-black text-white">
+                                                        {punto.tipo === 'hospedaje' ? '🏠' : '📍'} {punto.nombre}
+                                                    </p>
+                                                    {punto.direccion && (
+                                                        <p className="text-[11px] text-zinc-400">{punto.direccion}</p>
+                                                    )}
+                                                </div>
+
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setDestinoElegidoId(punto.id);
+                                                        reportarPosicionYEstado('volviendo_hospedaje', punto.nombre);
+                                                    }}
+                                                    className={`px-3 py-1.5 rounded-xl text-[11px] font-black cursor-pointer shrink-0 ${activo
+                                                        ? 'bg-emerald-500 text-zinc-950'
+                                                        : 'bg-amber-500 hover:bg-amber-400 text-zinc-950'
+                                                        }`}
+                                                >
+                                                    {activo ? '✓ Avisado al grupo' : 'Avisar que voy acá'}
+                                                </button>
+                                            </div>
+
+                                            <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-zinc-800/80">
+                                                <a
+                                                    href={`https://www.google.com/maps/dir/?api=1&destination=${punto.lat},${punto.lng}&travelmode=walking`}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    className="px-3 py-1.5 bg-sky-500 hover:bg-sky-400 text-zinc-950 font-black text-[11px] rounded-xl no-underline"
+                                                >
+                                                    Caminar (Maps)
+                                                </a>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setTaxiCardPunto(punto)}
+                                                    className="px-3 py-1.5 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 font-bold text-[11px] rounded-xl flex items-center gap-1 cursor-pointer"
+                                                >
+                                                    <CarTaxiFront className="w-3.5 h-3.5" />
+                                                    Taxi Card
+                                                </button>
+                                            </div>
+                                        </div>
+                                    );
+                                })
+                            ) : (
+                                <p className="text-xs text-zinc-300 bg-zinc-950/70 border border-zinc-800 rounded-2xl p-3">
+                                    Todavía no hay puntos guardados. Usá &ldquo;Me quedo acá / Vengan a buscarme&rdquo; para que el grupo vea tu pin.
+                                </p>
+                            )}
+                        </div>
+                    )}
                 </div>
             )}
 
@@ -1223,23 +1210,32 @@ const SeguridadYMapaSection = () => {
                                         )}
                                     </div>
 
-                                    {/* Estado visible para todos (incluido el perdido) */}
-                                    {textoRescate ? (
-                                        <div className="px-3 py-2 bg-emerald-500/20 border border-emerald-500/50 rounded-xl">
-                                            <span className="text-xs font-black text-emerald-300">
-                                                {textoRescate}
-                                            </span>
-                                        </div>
+                                    {/* Estado de rescate: SOLO cuando pidió que lo vayan a buscar (esRescate) */}
+                                    {esRescate ? (
+                                        textoRescate ? (
+                                            <div className="px-3 py-2 bg-emerald-500/20 border border-emerald-500/50 rounded-xl">
+                                                <span className="text-xs font-black text-emerald-300">
+                                                    {textoRescate}
+                                                </span>
+                                            </div>
+                                        ) : (
+                                            esMio && (
+                                                <div className="px-3 py-2 bg-amber-500/15 border border-amber-500/40 rounded-xl">
+                                                    <span className="text-xs font-bold text-amber-200">
+                                                        ⏳ Alerta enviada al grupo. Esperando que un compañero confirme que va a buscarte...
+                                                    </span>
+                                                </div>
+                                            )
+                                        )
                                     ) : (
                                         esMio && (
-                                            <div className="px-3 py-2 bg-amber-500/15 border border-amber-500/40 rounded-xl">
-                                                <span className="text-xs font-bold text-amber-200">
-                                                    ⏳ Alerta enviada al grupo. Esperando que un compañero confirme que va a buscarte...
+                                            <div className="px-3 py-2 bg-sky-500/15 border border-sky-500/40 rounded-xl">
+                                                <span className="text-xs font-bold text-sky-200">
+                                                    🚶 Aviso enviado al grupo: vas por tu cuenta hacia {ubi.destinoNombre || 'un punto seguro'}.
                                                 </span>
                                             </div>
                                         )
                                     )}
-
                                     {/* Controles de rescate y ruta: solo para el resto del grupo */}
                                     {!esMio && tieneCoords && (
                                         <div className="pt-2.5 border-t border-rose-500/30 space-y-2.5">
@@ -1270,7 +1266,7 @@ const SeguridadYMapaSection = () => {
                                             </div>
 
                                             <div className="flex flex-wrap items-center justify-between gap-2">
-                                                {!ubi.rescatistaNombre && (
+                                                {esRescate && !ubi.rescatistaNombre && (
                                                     <button
                                                         type="button"
                                                         onClick={() => handleTomarRescate(p)}
