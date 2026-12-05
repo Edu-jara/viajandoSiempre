@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, useMap, Polyline } from 'react-leaflet';
 import L from 'leaflet';
 import {
@@ -326,7 +326,17 @@ const obtenerDireccionDesdeCoords = async (lat, lng) => {
         return '';
     }
 };
-
+export const formatearAntiguedadSenal = (ubi) => {
+    if (!ubi) return 'Sin señal';
+    const horaStr = ubi.hora || '';
+    if (typeof ubi.actualizadoEn !== 'number') {
+        return horaStr || 'Sin hora';
+    }
+    const mins = Math.max(0, Math.floor((Date.now() - ubi.actualizadoEn) / 60000));
+    if (mins < 1) return horaStr ? `Ahora · ${horaStr}` : 'Ahora';
+    if (mins < 10) return horaStr ? `Hace ${mins} min · ${horaStr}` : `Hace ${mins} min`;
+    return horaStr ? `⚠️ Hace ${mins} min · ${horaStr}` : `⚠️ Hace ${mins} min`;
+};
 
 
 const SeguridadYMapaSection = () => {
@@ -385,6 +395,8 @@ const SeguridadYMapaSection = () => {
     const [opcionMePerdi, setOpcionMePerdi] = useState(null); // null | 'yendo' | 'quedarse'
     const [destinoElegidoId, setDestinoElegidoId] = useState(null);
     const [verPuntosSeguros, setVerPuntosSeguros] = useState(false);
+
+    const [, setTick] = useState(0);
 
 
     const todosLosMarcadores = useMemo(() => {
@@ -583,34 +595,7 @@ const SeguridadYMapaSection = () => {
             setCopiadoPoliza(false);
         }
     };
-    // Separa visualmente pines que están a menos de ~25 metros entre sí
-    const obtenerPosicionVisual = (participanteActual, listaParticipantes, ubicaciones) => {
-        const base = ubicaciones[participanteActual.id];
-        if (!base || typeof base.lat !== 'number' || typeof base.lng !== 'number') {
-            return null;
-        }
 
-        const cercanos = listaParticipantes.filter((otro) => {
-            const u = ubicaciones[otro.id];
-            if (!u || typeof u.lat !== 'number' || typeof u.lng !== 'number') return false;
-            const dLat = Math.abs(u.lat - base.lat);
-            const dLng = Math.abs(u.lng - base.lng);
-            return dLat < 0.00025 && dLng < 0.00025; // ~25 metros
-        });
-
-        if (cercanos.length <= 1) {
-            return [base.lat, base.lng];
-        }
-
-        const idx = cercanos.findIndex((p) => p.id === participanteActual.id);
-        const angulo = (2 * Math.PI * idx) / cercanos.length;
-        const radio = 0.00014; // ~15 metros de separación visual
-
-        return [
-            base.lat + radio * Math.cos(angulo),
-            base.lng + radio * Math.sin(angulo),
-        ];
-    };
 
     const handleEliminarPunto = async (puntoId) => {
         if (!puntoId) return;
@@ -874,6 +859,146 @@ const SeguridadYMapaSection = () => {
         miEstadoAlerta === 'volviendo_hospedaje' ||
         miEstadoAlerta === 'esperando_rescate';
 
+
+    const alertasActivas = useMemo(() => {
+        return participantes
+            .map((p) => ({ participante: p, ubi: ubicaciones[p.id] }))
+            .filter(
+                ({ ubi }) =>
+                    ubi &&
+                    (ubi.estadoAlerta === 'esperando_rescate' ||
+                        ubi.estadoAlerta === 'volviendo_hospedaje')
+            );
+    }, [participantes, ubicaciones]);
+
+
+    const miUbicacionRef = useRef(miUbicacion);
+    miUbicacionRef.current = miUbicacion;
+
+    const alertasRescatePreviasRef = useRef(new Set());
+
+    // 1) Tracking continuo con filtro de 15 m y throttle de 15 s mientras haya alerta activa
+    useEffect(() => {
+        if (miEstadoAlerta === 'normal' || !navigator.geolocation) return;
+
+        let ultimoEnvio = Date.now();
+        let ultimaCoords =
+            typeof miUbicacionRef.current?.lat === 'number' &&
+                typeof miUbicacionRef.current?.lng === 'number'
+                ? {
+                    lat: miUbicacionRef.current.lat,
+                    lng: miUbicacionRef.current.lng,
+                }
+                : null;
+
+        const metrosEntrePuntos = (a, b) => {
+            const R = 6371000;
+            const dLat = ((b.lat - a.lat) * Math.PI) / 180;
+            const dLng = ((b.lng - a.lng) * Math.PI) / 180;
+            const h =
+                Math.sin(dLat / 2) ** 2 +
+                Math.cos((a.lat * Math.PI) / 180) *
+                Math.cos((b.lat * Math.PI) / 180) *
+                Math.sin(dLng / 2) ** 2;
+            return 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+        };
+
+        const watchId = navigator.geolocation.watchPosition(
+            async (pos) => {
+                const ahora = Date.now();
+                const nueva = {
+                    lat: pos.coords.latitude,
+                    lng: pos.coords.longitude,
+                };
+
+                const pasoTiempo = ahora - ultimoEnvio >= 15000;
+                const seMovio =
+                    !ultimaCoords || metrosEntrePuntos(ultimaCoords, nueva) >= 15;
+
+                if (!pasoTiempo || !seMovio) return;
+
+                ultimoEnvio = ahora;
+                ultimaCoords = nueva;
+
+                const base = miUbicacionRef.current || {};
+                await guardarYSincronizarUbicacion({
+                    ...base,
+                    lat: nueva.lat,
+                    lng: nueva.lng,
+                    hora: new Date().toLocaleTimeString('es-AR', {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                    }),
+                    actualizadoEn: ahora,
+                });
+            },
+            (err) => {
+                console.warn('Error en watchPosition:', err.message);
+            },
+            {
+                enableHighAccuracy: true,
+                maximumAge: 10000,
+                timeout: 15000,
+            }
+        );
+
+        return () => {
+            navigator.geolocation.clearWatch(watchId);
+        };
+    }, [miEstadoAlerta, guardarYSincronizarUbicacion]);
+
+    // 3) Vibración cuando entra una alerta nueva de rescate de otro compañero
+    useEffect(() => {
+        const idsActuales = new Set(
+            participantes
+                .filter((p) => {
+                    const ubi = ubicaciones[p.id];
+                    return (
+                        ubi?.estadoAlerta === 'esperando_rescate' &&
+                        String(p.id) !== String(miId)
+                    );
+                })
+                .map((p) => String(p.id))
+        );
+
+        let hayNueva = false;
+        idsActuales.forEach((id) => {
+            if (!alertasRescatePreviasRef.current.has(id)) {
+                hayNueva = true;
+            }
+        });
+
+        alertasRescatePreviasRef.current = idsActuales;
+
+        if (hayNueva) {
+            navigator.vibrate?.([300, 150, 300, 150, 400]);
+        }
+    }, [ubicaciones, participantes, miId]);
+
+    useEffect(() => {
+        if (alertasActivas.length === 0) return;
+
+        const timer = setInterval(() => {
+            setTick((t) => t + 1);
+        }, 60000);
+
+        return () => clearInterval(timer);
+    }, [alertasActivas.length]);
+
+    const destinoActivoObj =
+        miEstadoAlerta === 'volviendo_hospedaje'
+            ? puntosConDistancia.find(
+                (pt) =>
+                    pt.id === destinoElegidoId ||
+                    pt.nombre === miUbicacion?.destinoNombre
+            )
+            : null;
+
+    const llegoAlDestino =
+        Boolean(destinoActivoObj) &&
+        typeof destinoActivoObj.distancia === 'number' &&
+        destinoActivoObj.distancia <= 50; // 50 metros
+
     return (
         <div className="space-y-5 pb-10">
             {/* BANNER SIN CONEXIÓN / COLA PENDIENTE */}
@@ -994,6 +1119,20 @@ const SeguridadYMapaSection = () => {
             {enModoAlerta && (
                 <div className="bg-rose-950/35 border-2 border-rose-500/50 rounded-3xl p-4 sm:p-5 space-y-4 shadow-2xl">
                     {/* Encabezado + Botón 1: Ya estoy bien */}
+                    {llegoAlDestino && (
+                        <div className="p-3 bg-emerald-500/20 border border-emerald-400/60 rounded-2xl flex items-center justify-between gap-2">
+                            <span className="text-xs font-black text-emerald-200">
+                                📍 Ya estás a menos de 50 m de {destinoActivoObj.nombre}. ¿Llegaste bien?
+                            </span>
+                            <button
+                                type="button"
+                                onClick={handleYaEstoyBien}
+                                className="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-black text-[11px] rounded-xl cursor-pointer shrink-0"
+                            >
+                                Ya estoy bien
+                            </button>
+                        </div>
+                    )}
                     <div className="flex items-start justify-between gap-2">
                         <div>
                             <span className="text-[10px] font-black uppercase tracking-widest text-rose-300">
@@ -1136,163 +1275,162 @@ const SeguridadYMapaSection = () => {
 
             {/* 2. MAPA INTERACTIVO CON LOS PINES DEL GRUPO */}
             {/* Aviso activo al grupo dentro de la app */}
-            {(() => {
-                const alertasActivas = participantes
-                    .map((p) => ({ participante: p, ubi: ubicaciones[p.id] }))
-                    .filter(
-                        ({ ubi }) =>
-                            ubi &&
-                            (ubi.estadoAlerta === 'esperando_rescate' ||
-                                ubi.estadoAlerta === 'volviendo_hospedaje')
-                    );
+            {alertasActivas.length > 0 && (
+                <div className="space-y-2.5">
+                    {alertasActivas.map(({ participante: p, ubi }) => {
+                        const nombre = p.apodo || p.nombre || 'Viajero';
+                        const esRescate = ubi.estadoAlerta === 'esperando_rescate';
+                        const tieneCoords =
+                            typeof ubi.lat === 'number' && typeof ubi.lng === 'number';
+                        const esMio = String(p.id) === String(miId);
+                        const soyRescatista =
+                            Boolean(ubi.rescatistaId) &&
+                            String(ubi.rescatistaId) === String(miId);
 
-                if (alertasActivas.length === 0) return null;
-
-                return (
-                    <div className="space-y-2">
-                        {alertasActivas.map(({ participante: p, ubi }) => {
-                            const nombre = p.apodo || p.nombre || 'Viajero';
-                            const esRescate = ubi.estadoAlerta === 'esperando_rescate';
-                            const tieneCoords =
-                                typeof ubi.lat === 'number' && typeof ubi.lng === 'number';
-                            const esMio = String(p.id) === String(miId);
-                            const soyRescatista =
-                                Boolean(ubi.rescatistaId) &&
-                                String(ubi.rescatistaId) === String(miId);
-
-                            let textoRescate = '';
-                            if (ubi.rescatistaNombre) {
-                                if (esMio) {
-                                    textoRescate = `🚗 ${ubi.rescatistaNombre} está yendo a buscarte`;
-                                } else if (soyRescatista) {
-                                    textoRescate = `🚗 Vas en camino a buscar a ${nombre}`;
-                                } else {
-                                    textoRescate = `🚗 ${ubi.rescatistaNombre} está yendo a buscarte`;
-                                }
+                        let textoRescate = '';
+                        if (esRescate && ubi.rescatistaNombre) {
+                            if (esMio) {
+                                textoRescate = `🚗 ${ubi.rescatistaNombre} está yendo a buscarte`;
+                            } else if (soyRescatista) {
+                                textoRescate = `🚗 Vas en camino a buscar a ${nombre}`;
+                            } else {
+                                textoRescate = `🚗 ${ubi.rescatistaNombre} está yendo a buscar a ${nombre}`;
                             }
+                        }
 
-                            return (
-                                <div
-                                    key={p.id}
-                                    className="p-3 bg-rose-950/60 border border-rose-500/60 rounded-2xl space-y-2.5"
-                                >
-                                    <div className="flex flex-wrap items-center justify-between gap-2">
-                                        <div className="space-y-0.5">
-                                            <p className="text-[10px] font-black uppercase tracking-wider text-rose-300">
-                                                Alerta del grupo · {ubi.hora || 'Ahora'}
-                                            </p>
-                                            <p className="text-xs font-black text-white">
-                                                {esRescate ? '🆘' : '🚶'} {nombre}:{' '}
-                                                {esRescate
-                                                    ? 'Me quedo acá, vengan a buscarme'
-                                                    : `Voy hacia ${ubi.destinoNombre || 'un punto seguro'}`}
-                                            </p>
+                        return (
+                            <div
+                                key={p.id}
+                                className={`p-3.5 border rounded-2xl space-y-2.5 transition-all ${esRescate
+                                    ? 'bg-rose-950/60 border-rose-500/60'
+                                    : 'bg-amber-950/40 border-amber-500/50'
+                                    }`}
+                            >
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div className="space-y-0.5">
+                                        <p
+                                            className={`text-[10px] font-black uppercase tracking-wider ${esRescate ? 'text-rose-300' : 'text-amber-300'
+                                                }`}
+                                        >
+                                            {esRescate ? 'Pedido de rescate' : 'Aviso de regreso'} ·{' '}
+                                            {formatearAntiguedadSenal(ubi)}
+                                        </p>
+                                        <p className="text-xs font-black text-white">
+                                            {esRescate ? '🆘' : '🚶'} {nombre}:{' '}
+                                            {esRescate
+                                                ? 'Me quedo acá, vengan a buscarme'
+                                                : `Voy hacia ${ubi.destinoNombre || 'un punto seguro'}`}
+                                        </p>
+                                    </div>
+
+                                    {!esMio && tieneCoords && (
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setIntegranteSeleccionado(p.id);
+                                                setCentroMapa([ubi.lat, ubi.lng]);
+                                                setDisparoCentro((n) => n + 1);
+                                                document
+                                                    .getElementById('mapa-grupo-seguridad')
+                                                    ?.scrollIntoView({
+                                                        behavior: 'smooth',
+                                                        block: 'center',
+                                                    });
+                                            }}
+                                            className={`px-3 py-1.5 font-black text-[11px] rounded-xl cursor-pointer shrink-0 ${esRescate
+                                                ? 'bg-rose-500 hover:bg-rose-400 text-white'
+                                                : 'bg-amber-500 hover:bg-amber-400 text-zinc-950'
+                                                }`}
+                                        >
+                                            Ver en mapa
+                                        </button>
+                                    )}
+                                </div>
+
+                                {/* Estado visible según el tipo de aviso */}
+                                {esRescate ? (
+                                    textoRescate ? (
+                                        <div className="px-3 py-2 bg-emerald-500/20 border border-emerald-500/50 rounded-xl">
+                                            <span className="text-xs font-black text-emerald-300">
+                                                {textoRescate}
+                                            </span>
                                         </div>
+                                    ) : (
+                                        esMio && (
+                                            <div className="px-3 py-2 bg-amber-500/15 border border-amber-500/40 rounded-xl">
+                                                <span className="text-xs font-bold text-amber-200">
+                                                    ⏳ Alerta enviada al grupo. Esperando que un compañero confirme que va a buscarte...
+                                                </span>
+                                            </div>
+                                        )
+                                    )
+                                ) : (
+                                    esMio && (
+                                        <div className="px-3 py-2 bg-amber-500/15 border border-amber-500/40 rounded-xl">
+                                            <span className="text-xs font-bold text-amber-200">
+                                                🚶 Aviso enviado al grupo: vas por tu cuenta hacia{' '}
+                                                {ubi.destinoNombre || 'un punto seguro'}.
+                                            </span>
+                                        </div>
+                                    )
+                                )}
 
-                                        {!esMio && tieneCoords && (
+                                {/* Controles de rescate y ruta: SOLO cuando pidió que lo vayan a buscar */}
+                                {!esMio && esRescate && tieneCoords && (
+                                    <div className="pt-2.5 border-t border-rose-500/30 space-y-2.5">
+                                        <div className="bg-zinc-950/90 border border-zinc-800 rounded-xl p-2.5 flex items-center justify-between gap-2">
+                                            <div>
+                                                <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                                                    Punto exacto del compañero
+                                                </p>
+                                                <p className="text-xs font-mono font-bold text-white select-all">
+                                                    {ubi.lat.toFixed(6)}, {ubi.lng.toFixed(6)}
+                                                </p>
+                                            </div>
+
                                             <button
                                                 type="button"
                                                 onClick={() => {
-                                                    setIntegranteSeleccionado(p.id);
-                                                    setCentroMapa([ubi.lat, ubi.lng]);
-                                                    setDisparoCentro((n) => n + 1);
-                                                    document
-                                                        .getElementById('mapa-grupo-seguridad')
-                                                        ?.scrollIntoView({
-                                                            behavior: 'smooth',
-                                                            block: 'center',
-                                                        });
+                                                    navigator.clipboard?.writeText(
+                                                        `${ubi.lat.toFixed(6)}, ${ubi.lng.toFixed(6)}`
+                                                    );
+                                                    setEstadoGPS(
+                                                        `Coordenadas de ${nombre} copiadas para Uber/Cabify.`
+                                                    );
                                                 }}
-                                                className="px-3 py-1.5 bg-rose-500 hover:bg-rose-400 text-white font-black text-[11px] rounded-xl cursor-pointer shrink-0"
+                                                className="px-2.5 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-100 font-bold text-[11px] rounded-lg cursor-pointer shrink-0"
                                             >
-                                                Ver en mapa
+                                                Copiar para Uber
                                             </button>
-                                        )}
-                                    </div>
+                                        </div>
 
-                                    {/* Estado de rescate: SOLO cuando pidió que lo vayan a buscar (esRescate) */}
-                                    {esRescate ? (
-                                        textoRescate ? (
-                                            <div className="px-3 py-2 bg-emerald-500/20 border border-emerald-500/50 rounded-xl">
-                                                <span className="text-xs font-black text-emerald-300">
-                                                    {textoRescate}
-                                                </span>
-                                            </div>
-                                        ) : (
-                                            esMio && (
-                                                <div className="px-3 py-2 bg-amber-500/15 border border-amber-500/40 rounded-xl">
-                                                    <span className="text-xs font-bold text-amber-200">
-                                                        ⏳ Alerta enviada al grupo. Esperando que un compañero confirme que va a buscarte...
-                                                    </span>
-                                                </div>
-                                            )
-                                        )
-                                    ) : (
-                                        esMio && (
-                                            <div className="px-3 py-2 bg-sky-500/15 border border-sky-500/40 rounded-xl">
-                                                <span className="text-xs font-bold text-sky-200">
-                                                    🚶 Aviso enviado al grupo: vas por tu cuenta hacia {ubi.destinoNombre || 'un punto seguro'}.
-                                                </span>
-                                            </div>
-                                        )
-                                    )}
-                                    {/* Controles de rescate y ruta: solo para el resto del grupo */}
-                                    {!esMio && tieneCoords && (
-                                        <div className="pt-2.5 border-t border-rose-500/30 space-y-2.5">
-                                            <div className="bg-zinc-950/90 border border-zinc-800 rounded-xl p-2.5 flex items-center justify-between gap-2">
-                                                <div>
-                                                    <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-                                                        Punto exacto del compañero
-                                                    </p>
-                                                    <p className="text-xs font-mono font-bold text-white select-all">
-                                                        {ubi.lat.toFixed(6)}, {ubi.lng.toFixed(6)}
-                                                    </p>
-                                                </div>
-
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                            {!ubi.rescatistaNombre && (
                                                 <button
                                                     type="button"
-                                                    onClick={() => {
-                                                        navigator.clipboard?.writeText(
-                                                            `${ubi.lat.toFixed(6)}, ${ubi.lng.toFixed(6)}`
-                                                        );
-                                                        setEstadoGPS(
-                                                            `Coordenadas de ${nombre} copiadas para Uber/Cabify.`
-                                                        );
-                                                    }}
-                                                    className="px-2.5 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-100 font-bold text-[11px] rounded-lg cursor-pointer shrink-0"
+                                                    onClick={() => handleTomarRescate(p)}
+                                                    className="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-zinc-950 font-black text-[11px] uppercase tracking-wider rounded-xl cursor-pointer"
                                                 >
-                                                    Copiar para Uber
+                                                    Voy a buscarlo
                                                 </button>
-                                            </div>
+                                            )}
 
-                                            <div className="flex flex-wrap items-center justify-between gap-2">
-                                                {esRescate && !ubi.rescatistaNombre && (
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => handleTomarRescate(p)}
-                                                        className="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-zinc-950 font-black text-[11px] uppercase tracking-wider rounded-xl cursor-pointer"
-                                                    >
-                                                        Voy a buscarlo
-                                                    </button>
-                                                )}
-
-                                                <a
-                                                    href={`https://www.google.com/maps/dir/?api=1&destination=${ubi.lat},${ubi.lng}`}
-                                                    target="_blank"
-                                                    rel="noopener noreferrer"
-                                                    className="px-3 py-1.5 bg-zinc-100 hover:bg-white text-zinc-950 font-black text-[11px] uppercase tracking-wider rounded-xl no-underline"
-                                                >
-                                                    Cómo llegar
-                                                </a>
-                                            </div>
+                                            <a
+                                                href={`https://www.google.com/maps/dir/?api=1&destination=${ubi.lat},${ubi.lng}`}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="px-3 py-1.5 bg-zinc-100 hover:bg-white text-zinc-950 font-black text-[11px] uppercase tracking-wider rounded-xl no-underline"
+                                            >
+                                                Cómo llegar
+                                            </a>
                                         </div>
-                                    )}
-                                </div>
-                            );
-                        })}
-                    </div>
-                );
-            })()}
+                                    </div>
+                                )}
+                            </div>
+                        );
+                    })}
+                </div>
+            )}
             <div
 
                 id="mapa-grupo-seguridad"
