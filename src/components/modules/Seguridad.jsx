@@ -514,8 +514,8 @@ const SeguridadYMapaSection = () => {
         navigator.geolocation.getCurrentPosition(
             async (pos) => {
                 const { latitude, longitude, accuracy } = pos.coords;
-                const miId = viajeState?.usuario?.id || participantes[0]?.id || 'usuario_actual';
-                const ubiPrevia = ubicaciones[miId] || {};
+                const idActual = viajeState?.usuario?.id || participantes[0]?.id || 'usuario_actual';
+                const ubiPrevia = ubicaciones[idActual] || {};
 
                 const payloadUbicacion = {
                     ...ubiPrevia,
@@ -533,11 +533,11 @@ const SeguridadYMapaSection = () => {
                     rescatistaNombre: ubiPrevia.rescatistaNombre || '',
                 };
 
-                await guardarYSincronizarUbicacion(miId, payloadUbicacion);
+                await guardarYSincronizarUbicacion(payloadUbicacion);
 
                 setCentroMapa([latitude, longitude]);
                 setDisparoCentro((n) => n + 1);
-                setIntegranteSeleccionado(miId);
+                setIntegranteSeleccionado(idActual);
                 setCargandoGPS(false);
                 setEstadoGPS(`Ubicación reportada a las ${payloadUbicacion.hora} hs.`);
             },
@@ -843,14 +843,19 @@ const SeguridadYMapaSection = () => {
     };
 
     const handleCerrarRescateEncontrado = async (participantePerdido) => {
-        const ubiActual = ubicaciones[participantePerdido.id];
-        if (!ubiActual) return;
+        const mapaActual =
+            typeof ubicaciones !== 'undefined' && ubicaciones
+                ? ubicaciones
+                : (ubicacionesContexto || {});
+        const ubiPerdido = mapaActual[participantePerdido?.id];
+
+        if (!ubiPerdido) return;
 
         const nombrePerdido =
             participantePerdido.apodo || participantePerdido.nombre || 'el compañero';
 
         const payloadLimpio = {
-            ...ubiActual,
+            ...ubiPerdido,
             estadoAlerta: 'normal',
             destinoNombre: '',
             rescatistaId: '',
@@ -858,26 +863,72 @@ const SeguridadYMapaSection = () => {
             actualizadoEn: Date.now(),
         };
 
-        await guardarYSincronizarUbicacion(participantePerdido.id, payloadLimpio);
+        const siguientes = {
+            ...mapaActual,
+            [participantePerdido.id]: payloadLimpio,
+        };
+
+        setUbicacionesLocales(siguientes);
+        try {
+            localStorage.setItem(STORAGE_UBICACIONES_KEY, JSON.stringify(siguientes));
+        } catch {
+            // Ignorar errores de storage
+        }
+
         setEstadoGPS(`✅ Confirmaste que ya encontraste a ${nombrePerdido}.`);
+
+        if (typeof actualizarUbicacionContexto === 'function') {
+            try {
+                await actualizarUbicacionContexto(participantePerdido.id, payloadLimpio);
+            } catch (err) {
+                console.error('Error al cerrar rescate en Firestore:', err);
+                setEstadoGPS('Guardado local; revisá la red para sincronizar el cierre con el grupo.');
+            }
+        }
     };
 
     const handleCancelarRescate = async (participantePerdido) => {
-        const ubiActual = ubicaciones[participantePerdido.id];
-        if (!ubiActual) return;
+        const mapaActual =
+            typeof ubicaciones !== 'undefined' && ubicaciones
+                ? ubicaciones
+                : (ubicacionesContexto || {});
+        const ubiPerdido = mapaActual[participantePerdido?.id];
+
+        if (!ubiPerdido) return;
 
         const nombrePerdido =
             participantePerdido.apodo || participantePerdido.nombre || 'el compañero';
 
         const payloadSinRescatista = {
-            ...ubiActual,
+            ...ubiPerdido,
+            estadoAlerta: 'esperando_rescate',
             rescatistaId: '',
             rescatistaNombre: '',
             actualizadoEn: Date.now(),
         };
 
-        await guardarYSincronizarUbicacion(participantePerdido.id, payloadSinRescatista);
-        setEstadoGPS(`Cancelaste el rescate de ${nombrePerdido}. El grupo sigue viendo la alerta.`);
+        const siguientes = {
+            ...mapaActual,
+            [participantePerdido.id]: payloadSinRescatista,
+        };
+
+        setUbicacionesLocales(siguientes);
+        try {
+            localStorage.setItem(STORAGE_UBICACIONES_KEY, JSON.stringify(siguientes));
+        } catch {
+            // Ignorar errores de storage
+        }
+
+        setEstadoGPS(`Liberaste el rescate de ${nombrePerdido}. Otro compañero ya puede tomarlo.`);
+
+        if (typeof actualizarUbicacionContexto === 'function') {
+            try {
+                await actualizarUbicacionContexto(participantePerdido.id, payloadSinRescatista);
+            } catch (err) {
+                console.error('Error al cancelar rescate en Firestore:', err);
+                setEstadoGPS('Guardado local; revisá la red para sincronizar con el grupo.');
+            }
+        }
     };
 
     const miEstadoAlerta = miUbicacion?.estadoAlerta || 'normal';
