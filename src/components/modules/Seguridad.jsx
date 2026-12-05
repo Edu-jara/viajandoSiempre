@@ -333,7 +333,7 @@ export const formatearAntiguedadSenal = (ubi) => {
         return horaStr || 'Sin hora';
     }
     const mins = Math.max(0, Math.floor((Date.now() - ubi.actualizadoEn) / 60000));
-    if (mins < 1) return horaStr ? `Ahora · ${horaStr}` : 'Ahora';
+    if (mins < 1) return horaStr ? `En Linea · ${horaStr}` : 'En Linea';
     if (mins < 10) return horaStr ? `Hace ${mins} min · ${horaStr}` : `Hace ${mins} min`;
     return horaStr ? `⚠️ Hace ${mins} min · ${horaStr}` : `⚠️ Hace ${mins} min`;
 };
@@ -515,7 +515,10 @@ const SeguridadYMapaSection = () => {
             async (pos) => {
                 const { latitude, longitude, accuracy } = pos.coords;
                 const miId = viajeState?.usuario?.id || participantes[0]?.id || 'usuario_actual';
+                const ubiPrevia = ubicaciones[miId] || {};
+
                 const payloadUbicacion = {
+                    ...ubiPrevia,
                     lat: latitude,
                     lng: longitude,
                     precision: Math.round(accuracy || 0),
@@ -524,27 +527,13 @@ const SeguridadYMapaSection = () => {
                         minute: '2-digit',
                     }),
                     actualizadoEn: Date.now(),
+                    estadoAlerta: ubiPrevia.estadoAlerta || 'normal',
+                    destinoNombre: ubiPrevia.destinoNombre || '',
+                    rescatistaId: ubiPrevia.rescatistaId || '',
+                    rescatistaNombre: ubiPrevia.rescatistaNombre || '',
                 };
 
-                const siguientes = {
-                    ...ubicaciones,
-                    [miId]: payloadUbicacion,
-                };
-
-                setUbicacionesLocales(siguientes);
-                try {
-                    localStorage.setItem(STORAGE_UBICACIONES_KEY, JSON.stringify(siguientes));
-                } catch {
-                    // Ignorar errores de storage
-                }
-
-                if (typeof actualizarUbicacionContexto === 'function') {
-                    try {
-                        await actualizarUbicacionContexto(miId, payloadUbicacion);
-                    } catch {
-                        // Mantiene respaldo local si falla la red
-                    }
-                }
+                await guardarYSincronizarUbicacion(miId, payloadUbicacion);
 
                 setCentroMapa([latitude, longitude]);
                 setDisparoCentro((n) => n + 1);
@@ -853,6 +842,44 @@ const SeguridadYMapaSection = () => {
         }
     };
 
+    const handleCerrarRescateEncontrado = async (participantePerdido) => {
+        const ubiActual = ubicaciones[participantePerdido.id];
+        if (!ubiActual) return;
+
+        const nombrePerdido =
+            participantePerdido.apodo || participantePerdido.nombre || 'el compañero';
+
+        const payloadLimpio = {
+            ...ubiActual,
+            estadoAlerta: 'normal',
+            destinoNombre: '',
+            rescatistaId: '',
+            rescatistaNombre: '',
+            actualizadoEn: Date.now(),
+        };
+
+        await guardarYSincronizarUbicacion(participantePerdido.id, payloadLimpio);
+        setEstadoGPS(`✅ Confirmaste que ya encontraste a ${nombrePerdido}.`);
+    };
+
+    const handleCancelarRescate = async (participantePerdido) => {
+        const ubiActual = ubicaciones[participantePerdido.id];
+        if (!ubiActual) return;
+
+        const nombrePerdido =
+            participantePerdido.apodo || participantePerdido.nombre || 'el compañero';
+
+        const payloadSinRescatista = {
+            ...ubiActual,
+            rescatistaId: '',
+            rescatistaNombre: '',
+            actualizadoEn: Date.now(),
+        };
+
+        await guardarYSincronizarUbicacion(participantePerdido.id, payloadSinRescatista);
+        setEstadoGPS(`Cancelaste el rescate de ${nombrePerdido}. El grupo sigue viendo la alerta.`);
+    };
+
     const miEstadoAlerta = miUbicacion?.estadoAlerta || 'normal';
     const enModoAlerta =
         modoPerdidoAbierto ||
@@ -1100,8 +1127,11 @@ const SeguridadYMapaSection = () => {
                                 <span className="text-[11px] font-bold text-zinc-200 max-w-[64px] truncate">
                                     {nombreMostrar}
                                 </span>
-                                <span className="text-[9px] font-medium text-zinc-400">
-                                    {tieneGPS ? ubi.hora : 'Sin GPS'}
+                                <span
+                                    className={`text-[9px] font-medium ${tieneGPS ? 'text-emerald-300/90' : 'text-zinc-500'
+                                        }`}
+                                >
+                                    {tieneGPS ? formatearAntiguedadSenal(ubi) : 'Sin GPS'}
                                 </span>
                             </button>
                         );
@@ -1423,6 +1453,26 @@ const SeguridadYMapaSection = () => {
                                             >
                                                 Cómo llegar
                                             </a>
+
+                                            {soyRescatista && (
+                                                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-rose-500/20">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleCerrarRescateEncontrado(p)}
+                                                        className="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-black text-[11px] uppercase tracking-wider rounded-xl cursor-pointer"
+                                                    >
+                                                        ✅ Ya lo encontré
+                                                    </button>
+
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleCancelarRescate(p)}
+                                                        className="px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 font-bold text-[11px] uppercase tracking-wider rounded-xl cursor-pointer"
+                                                    >
+                                                        Cancelar rescate
+                                                    </button>
+                                                </div>
+                                            )}
                                         </div>
                                     </div>
                                 )}
