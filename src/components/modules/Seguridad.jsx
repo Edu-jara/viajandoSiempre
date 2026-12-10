@@ -337,7 +337,39 @@ export const formatearAntiguedadSenal = (ubi) => {
     if (mins < 10) return horaStr ? `Hace ${mins} min · ${horaStr}` : `Hace ${mins} min`;
     return horaStr ? `⚠️ Hace ${mins} min · ${horaStr}` : `⚠️ Hace ${mins} min`;
 };
+const extraerPrimerNumero = (tel = '') => {
+    const texto = String(tel).trim();
+    if (!texto) return '';
 
+    const porSeparador = texto
+        .split(/\s*(?:[\/,|;\n]|\s-\s|\s+[oy]\s+|(?=\+\d))\s*/i)[0]
+        ?.trim() || '';
+
+    const matchTelefono = porSeparador.match(/^\+?\d(?:[\d\s\-()]{5,17}\d)?/);
+    return matchTelefono ? matchTelefono[0] : porSeparador;
+};
+
+const limpiarTelefono = (tel = '') => extraerPrimerNumero(tel).replace(/[^\d+]/g, '');
+const limpiarWhatsapp = (tel = '') => extraerPrimerNumero(tel).replace(/\D/g, '');
+
+
+const obtenerRespaldoLocal = (tipo) => {
+    const clave =
+        tipo === 'comprobante'
+            ? 'viajando_respaldo_comprobante'
+            : tipo === 'documento'
+                ? 'viajando_respaldo_documento'
+                : null;
+
+    if (!clave) return '';
+
+    try {
+        return localStorage.getItem(clave) || '';
+    } catch (error) {
+        console.warn(`No se pudo leer respaldo local de ${tipo}:`, error);
+        return '';
+    }
+};
 
 const SeguridadYMapaSection = () => {
     const contextoViaje = useViaje();
@@ -397,6 +429,25 @@ const SeguridadYMapaSection = () => {
     const [verPuntosSeguros, setVerPuntosSeguros] = useState(false);
 
     const [, setTick] = useState(0);
+
+    const asistencia = viajeState?.usuario?.asistencia || {};
+
+    const aseguradora = asistencia.aseguradora?.trim() || '';
+    const numeroPoliza = asistencia.numeroPoliza?.trim() || '';
+    const telefono24hs = asistencia.telefono24hs?.trim() || '';
+    const whatsapp = asistencia.whatsapp?.trim() || '';
+    const contactoNombre = asistencia.contactoEmergenciaNombre?.trim() || '';
+    const contactoTelefono = asistencia.contactoEmergenciaTelefono?.trim() || '';
+    const comprobanteUrl = asistencia.comprobanteUrl || '';
+    const documentoUrl = asistencia.documentoUrl || '';
+
+    const tieneSeguroCargado = Boolean(aseguradora || numeroPoliza || telefono24hs || whatsapp);
+    const tieneContactoCargado = Boolean(contactoNombre || contactoTelefono);
+
+
+
+    const [fotoModalUrl, setFotoModalUrl] = useState(null);
+    const [fotoModalTitulo, setFotoModalTitulo] = useState('');
 
 
     const todosLosMarcadores = useMemo(() => {
@@ -575,7 +626,13 @@ const SeguridadYMapaSection = () => {
     };
 
     const handleCopiarPoliza = async () => {
-        const texto = 'Póliza Assist Card / Universal Assistance: AR-99887766-01';
+        const partes = [aseguradora, numeroPoliza].filter(Boolean);
+        if (partes.length === 0) return;
+
+        const texto = aseguradora && numeroPoliza
+            ? `${aseguradora} - Póliza: ${numeroPoliza}`
+            : partes.join(' - ');
+
         try {
             await navigator.clipboard.writeText(texto);
             setCopiadoPoliza(true);
@@ -1853,126 +1910,232 @@ const SeguridadYMapaSection = () => {
                             Contactos de Emergencia y Asistencia
                         </h3>
                     </div>
-                    <span className="text-[10px] text-zinc-400">
-                        Útiles en destino
+                    <span
+                        className={`text-[10px] px-2.5 py-0.5 rounded-full font-extrabold shrink-0 ${tieneSeguroCargado
+                            ? 'bg-emerald-500/20 text-emerald-300'
+                            : 'bg-zinc-800 text-zinc-400'
+                            }`}
+                    >
+                        {tieneSeguroCargado ? 'Respaldo activo' : 'Sin cargar'}
                     </span>
                 </div>
 
+                {/* FILAS DE ACCIÓN DIRECTA (SEPARADAS E IDENTIFICADAS) */}
                 <div className="space-y-2.5">
-                    <div className="p-3.5 bg-zinc-950/60 border border-zinc-800/80 rounded-2xl flex items-center justify-between gap-2">
-                        <div className="space-y-0.5">
-                            <span className="text-[10px] font-bold text-amber-400 uppercase tracking-wider">
-                                Asistencia Médica
-                            </span>
-                            <p className="text-xs font-bold text-white">Seguro de Viaje (Global Assistance)</p>
-                            <p className="text-xs font-black text-zinc-300 mt-0.5">+54 11 5555-1234</p>
-                        </div>
-                        <a
-                            href="tel:+541155551234"
-                            className="px-3.5 py-2 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-400 text-xs font-bold rounded-xl transition-all flex items-center gap-1.5 shrink-0"
-                        >
-                            <PhoneCall className="w-3.5 h-3.5" /> Llamar
-                        </a>
-                    </div>
+                    {/* Fila 1: Asistencia Médica */}
+                    <div className="p-3.5 bg-zinc-950/70 border border-amber-500/25 rounded-2xl space-y-3">
+                        <div className="space-y-1 min-w-0">
+                            <div className="flex items-center justify-between gap-2">
+                                <span className="text-[10px] font-bold text-amber-400 uppercase tracking-wider">
+                                    Asistencia Médica
+                                </span>
+                                {!telefono24hs && !whatsapp && (
+                                    <span className="text-[10px] text-zinc-500 font-semibold">
+                                        Sin número
+                                    </span>
+                                )}
+                            </div>
 
-                    <div className="p-3.5 bg-zinc-950/60 border border-zinc-800/80 rounded-2xl flex items-center justify-between gap-2">
-                        <div className="space-y-0.5">
-                            <span className="text-[10px] font-bold text-emerald-400 uppercase tracking-wider">
-                                Familiar / Emergencia Casa
-                            </span>
-                            <p className="text-xs font-bold text-white">Contacto de Confianza</p>
-                            <p className="text-xs font-black text-zinc-300 mt-0.5">+54 9 11 4444-5678</p>
+                            <p className="text-base font-black text-white uppercase tracking-wide truncate">
+                                {aseguradora || 'Sin aseguradora cargada'}
+                            </p>
+
+                            {telefono24hs || whatsapp ? (
+                                <div className="text-xs font-bold text-zinc-300 pt-0.5 space-y-0.5">
+                                    {telefono24hs && (
+                                        <p className="break-words">
+                                            <span className="text-amber-400/90 font-semibold">Tel 24hs:</span>{' '}
+                                            {extraerPrimerNumero(telefono24hs)}
+                                        </p>
+                                    )}
+                                    {whatsapp && (
+                                        <p className="break-words">
+                                            <span className="text-emerald-400/90 font-semibold">WhatsApp:</span>{' '}
+                                            {extraerPrimerNumero(whatsapp)}
+                                        </p>
+                                    )}
+                                </div>
+                            ) : (
+                                <p className="text-xs font-black text-zinc-400 pt-0.5">
+                                    Cargalo en Configuración
+                                </p>
+                            )}
                         </div>
-                        <a
-                            href="tel:+5491144445678"
-                            className="px-3.5 py-2 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 text-xs font-bold rounded-xl transition-all flex items-center gap-1.5 shrink-0"
-                        >
-                            <PhoneCall className="w-3.5 h-3.5" /> Llamar
-                        </a>
+
+                        {(telefono24hs || whatsapp) && (
+                            <div className="flex items-center gap-2 pt-0.5">
+                                {telefono24hs && (
+                                    <a
+                                        href={`tel:${limpiarTelefono(telefono24hs)}`}
+                                        className="flex-1 py-2.5 px-3 bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-black rounded-xl transition-all flex items-center justify-center gap-1.5 shadow-md shadow-amber-500/15"
+                                    >
+                                        <PhoneCall className="w-3.5 h-3.5 stroke-[2.5]" /> Llamar
+                                    </a>
+                                )}
+                                {whatsapp && (
+                                    <a
+                                        href={`https://wa.me/${limpiarWhatsapp(whatsapp)}`}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="flex-1 py-2.5 px-3 bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1.5"
+                                    >
+                                        WhatsApp
+                                    </a>
+                                )}
+                            </div>
+                        )}
+                    </div>
+                    {/* CREDENCIAL DE PÓLIZA Y DOCUMENTACIÓN */}
+                    <div className="bg-gradient-to-br from-zinc-950 via-zinc-900/90 to-zinc-950 border border-amber-500/30 rounded-2xl p-4 space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                                <p className="text-xs sm:text-[13px] font-black text-amber-300/90 uppercase tracking-wider">
+                                    {aseguradora ? `Póliza · ${aseguradora}` : 'Nro. de Póliza / Contrato'}
+                                </p>
+                                <div className="flex items-center gap-2 mt-1">
+                                    <p className="text-sm sm:text-base font-black text-white tracking-wider truncate">
+                                        {numeroPoliza || 'No cargada'}
+                                    </p>
+                                    {numeroPoliza && (
+                                        <button
+                                            type="button"
+                                            onClick={() => handleCopiarPoliza(numeroPoliza)}
+                                            className="p-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 hover:text-amber-300 transition-colors cursor-pointer shrink-0"
+                                            title="Copiar número de póliza"
+                                            aria-label="Copiar número de póliza"
+                                        >
+                                            {copiadoPoliza ? (
+                                                <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                            ) : (
+                                                <Copy className="w-3.5 h-3.5" />
+                                            )}
+                                        </button>
+                                    )}
+                                </div>
+                            </div>
+                        </div>
+
+
+                        <div className="flex flex-wrap gap-2 pt-2 border-t border-zinc-800/80">
+                            <button
+                                type="button"
+                                disabled={!comprobanteUrl}
+                                onClick={() => {
+                                    if (!comprobanteUrl) return;
+                                    setFotoModalTitulo('Comprobante del Seguro');
+                                    setFotoModalUrl(comprobanteUrl);
+                                }}
+                                className={`flex-1 min-w-[140px] py-2.5 px-3 rounded-xl font-bold text-xs transition-all border ${comprobanteUrl
+                                    ? 'bg-zinc-900 hover:bg-zinc-800 border-amber-500/30 text-amber-300 cursor-pointer'
+                                    : 'bg-zinc-950/50 border-zinc-800/70 text-zinc-600 cursor-not-allowed'
+                                    }`}
+                            >
+                                {comprobanteUrl ? 'Ver Comprobante' : 'Sin Comprobante'}
+                            </button>
+
+                            <button
+                                type="button"
+                                disabled={!documentoUrl}
+                                onClick={() => {
+                                    if (!documentoUrl) return;
+                                    setFotoModalTitulo('Foto Pasaporte / DNI');
+                                    setFotoModalUrl(documentoUrl);
+                                }}
+                                className={`flex-1 min-w-[140px] py-2.5 px-3 rounded-xl font-bold text-xs transition-all border ${documentoUrl
+                                    ? 'bg-zinc-900 hover:bg-zinc-800 border-emerald-500/30 text-emerald-300 cursor-pointer'
+                                    : 'bg-zinc-950/50 border-zinc-800/70 text-zinc-600 cursor-not-allowed'
+                                    }`}
+                            >
+                                {documentoUrl ? 'Ver Pasaporte / DNI' : 'Sin Pasaporte / DNI'}
+                            </button>
+                        </div>
                     </div>
                 </div>
 
-                {/* TARJETA DE ASISTENCIA AL VIAJERO */}
-                <div className="bg-gradient-to-br from-zinc-900 via-zinc-900 to-zinc-950 border-2 border-amber-500/40 rounded-3xl p-5 space-y-4 shadow-2xl relative overflow-hidden">
-                    <div className="absolute -right-6 -bottom-6 w-32 h-32 bg-amber-500/5 rounded-full blur-2xl pointer-events-none" />
-
-                    <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                            <div className="p-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-400">
-                                <ShieldAlert className="w-4 h-4" />
-                            </div>
-                            <span className="text-[10px] font-black text-amber-400 uppercase tracking-widest">
-                                Asistencia Médica Internacional
-                            </span>
-                        </div>
-                        <span className="text-[10px] bg-amber-500/20 text-amber-300 px-2.5 py-1 rounded-full font-extrabold shrink-0">
-                            Póliza Activa
+                {/* Fila 2: Contacto Familiar de Emergencia */}
+                <div className="p-3.5 bg-red-950/20 border border-red-500/30 rounded-2xl flex items-center justify-between gap-3">
+                    <div className="space-y-1 min-w-0">
+                        <span className="block text-xs sm:text-[13px] font-black text-red-400 uppercase tracking-wider">
+                            Contacto Familiar de Emergencia
                         </span>
+                        <p className="text-sm sm:text-base font-black text-white truncate">
+                            {contactoNombre || 'Sin contacto de emergencia'}
+                        </p>
+                        <p className="text-xs sm:text-sm font-bold text-red-200 truncate">
+                            {contactoTelefono || 'Cargalo en Configuración'}
+                        </p>
                     </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-zinc-950/70 border border-zinc-800/80 rounded-2xl p-4">
-                        <div>
-                            <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">
-                                Empresa / Aseguradora
-                            </p>
-                            <p className="text-xs font-black text-white mt-0.5">
-                                Assist Card / Universal Assistance
-                            </p>
-                        </div>
-                        <div>
-                            <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">
-                                Nro. de Póliza / Contrato
-                            </p>
-                            <div className="flex items-center gap-2 mt-0.5">
-                                <p className="text-xs font-black text-amber-400 tracking-wider">
-                                    AR-99887766-01
-                                </p>
-                                <button
-                                    type="button"
-                                    onClick={handleCopiarPoliza}
-                                    className="p-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-amber-300 transition-colors cursor-pointer"
-                                    title="Copiar número de póliza"
-                                    aria-label="Copiar número de póliza"
-                                >
-                                    {copiadoPoliza ? (
-                                        <Check className="w-3.5 h-3.5 text-emerald-400" />
-                                    ) : (
-                                        <Copy className="w-3.5 h-3.5" />
-                                    )}
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-
-                    {mostrarInfoPoliza && (
-                        <div className="p-3.5 rounded-2xl bg-zinc-950/90 border border-amber-500/25 text-xs text-zinc-300 space-y-1">
-                            <p className="font-bold text-amber-300">Detalle de cobertura rápida</p>
-                            <p className="text-[11px] text-zinc-400">
-                                Tené a mano el número de póliza <span className="text-zinc-200 font-semibold">AR-99887766-01</span> y el pasaporte/DNI al comunicarte con la central.
-                            </p>
-                        </div>
-                    )}
-
-                    <div className="flex flex-col sm:flex-row gap-2 pt-1">
+                    {contactoTelefono ? (
                         <a
-                            href="tel:+18005550199"
-                            className="flex-1 py-3 bg-amber-500 hover:bg-amber-400 text-zinc-950 font-black text-xs uppercase tracking-wider rounded-xl shadow-lg shadow-amber-500/15 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                            href={`tel:${limpiarTelefono(contactoTelefono)}`}
+                            className="px-3.5 py-2 bg-red-500 hover:bg-red-400 text-white text-xs font-black rounded-xl transition-all flex items-center gap-1.5 shrink-0 shadow-md shadow-red-500/20"
                         >
-                            <PhoneCall className="w-4 h-4 stroke-[2.5]" /> Llamar a Central Médica
+                            <PhoneCall className="w-3.5 h-3.5 stroke-[2.5]" /> Llamar
                         </a>
-                        <button
-                            type="button"
-                            onClick={() => setMostrarInfoPoliza((prev) => !prev)}
-                            className="px-4 py-3 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-bold text-xs uppercase tracking-wider rounded-xl transition-all cursor-pointer flex items-center justify-center gap-1.5"
-                        >
-                            <FileText className="w-3.5 h-3.5 text-amber-400" />
-                            {mostrarInfoPoliza ? 'Ocultar Póliza' : 'Ver Póliza'}
-                        </button>
-                    </div>
+                    ) : (
+                        <span className="text-[10px] text-zinc-500 font-semibold shrink-0">
+                            Sin número
+                        </span>
+                    )}
                 </div>
             </div>
+
+
+
+            {/* Visor rápido para comprobante o pasaporte/DNI */}
+            {
+                fotoModalUrl && (() => {
+                    const tipoActual =
+                        fotoModalTitulo === 'Comprobante del Seguro'
+                            ? 'comprobante'
+                            : fotoModalTitulo === 'Foto Pasaporte / DNI'
+                                ? 'documento'
+                                : null;
+                    const respaldoLocal = tipoActual ? obtenerRespaldoLocal(tipoActual) : '';
+                    const srcInicial =
+                        !navigator.onLine && respaldoLocal ? respaldoLocal : fotoModalUrl;
+
+                    return (
+                        <div
+                            onClick={() => setFotoModalUrl(null)}
+                            className="fixed inset-0 z-[99999] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4"
+                        >
+                            <div
+                                onClick={(e) => e.stopPropagation()}
+                                className="w-full max-w-lg bg-zinc-900 border border-zinc-800 rounded-3xl p-4 space-y-3 shadow-2xl"
+                            >
+                                <div className="flex items-center justify-between">
+                                    <h4 className="text-xs font-black text-white uppercase tracking-wider">
+                                        {fotoModalTitulo}
+                                    </h4>
+                                    <button
+                                        type="button"
+                                        onClick={() => setFotoModalUrl(null)}
+                                        className="px-3 py-1 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-bold rounded-xl cursor-pointer"
+                                    >
+                                        Cerrar
+                                    </button>
+                                </div>
+                                <img
+                                    key={fotoModalUrl}
+                                    src={srcInicial}
+                                    alt={fotoModalTitulo}
+                                    onError={(e) => {
+                                        if (respaldoLocal && e.currentTarget.src !== respaldoLocal) {
+                                            e.currentTarget.src = respaldoLocal;
+                                        }
+                                    }}
+                                    className="w-full max-h-[70vh] object-contain rounded-2xl bg-zinc-950"
+                                />
+                            </div>
+                        </div>
+                    );
+                })()
+            }
         </div >
     );
 };
 
 export default SeguridadYMapaSection;
+
+

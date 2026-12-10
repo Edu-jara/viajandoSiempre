@@ -9,6 +9,17 @@ const PORTADA_DEFAULT = 'https://images.unsplash.com/photo-1507525428034-b723cf9
 const STORAGE_PUNTOS_KEY = 'viaje_puntos_base';
 const MAX_HISTORIAL_ELIMINADOS = 10;
 
+const ASISTENCIA_DEFAULT = {
+    aseguradora: '',
+    numeroPoliza: '',
+    telefono24hs: '',
+    whatsapp: '',
+    contactoEmergenciaNombre: '',
+    contactoEmergenciaTelefono: '',
+    comprobanteUrl: '',
+    documentoUrl: ''
+};
+
 const normalizarUsuario = (raw = {}, fallbackId = Date.now()) => ({
     id: raw.id || fallbackId,
     nombre: (raw.nombre || '').trim(),
@@ -16,8 +27,22 @@ const normalizarUsuario = (raw = {}, fallbackId = Date.now()) => ({
     apodo: (raw.apodo || '').trim(),
     alias: (raw.alias || '').trim(),
     descripcion: (raw.descripcion || '').trim(),
-    fotoPerfil: raw.fotoPerfil || ''
+    fotoPerfil: raw.fotoPerfil || '',
+    asistencia: {
+        ...ASISTENCIA_DEFAULT,
+        ...(raw.asistencia || {})
+    }
 });
+
+const normalizarAsistencia = (rawAsistencia = {}) => {
+    const limpia = Object.fromEntries(
+        Object.entries(rawAsistencia || {}).filter(([, valor]) => valor !== undefined)
+    );
+    return {
+        ...ASISTENCIA_DEFAULT,
+        ...limpia
+    };
+};
 
 const normalizarParticipante = (raw = {}) => ({
     ...raw,
@@ -27,7 +52,8 @@ const normalizarParticipante = (raw = {}) => ({
     apodo: (raw.apodo || '').trim(),
     alias: (raw.alias || '').trim(),
     descripcion: (raw.descripcion || '').trim(),
-    fotoPerfil: raw.fotoPerfil || ''
+    fotoPerfil: raw.fotoPerfil || '',
+    asistencia: normalizarAsistencia(raw.asistencia)
 });
 
 const normalizarCotizacion = (valor, destino, origen) => {
@@ -430,7 +456,7 @@ export const ViajeProvider = ({ children }) => {
     // Reinicia gastos y participantes en Firestore, manteniendo al usuario actual si ya tiene perfil
     const reiniciarViaje = async (nuevoNombre = 'Nuevo Viaje') => {
         const confirmar = window.confirm(
-            '¿Querés reiniciar el viaje? Se borrarán todos los gastos y participantes compartidos en el grupo.'
+            '¿Querés reiniciar el viaje? Se borrarán gastos, participantes y la póliza del viaje anterior (se conservan tu documento y contacto de emergencia).'
         );
         if (!confirmar) return;
 
@@ -439,8 +465,26 @@ export const ViajeProvider = ({ children }) => {
             : 'Nuevo Viaje';
 
         const tienePerfil = Boolean(usuarioLocal?.nombre && usuarioLocal.nombre.trim() !== '');
-        const usuarioInicial = tienePerfil
+        const usuarioBase = tienePerfil
             ? normalizarUsuario(usuarioLocal, usuarioLocal.id || Date.now())
+            : null;
+
+        const asistenciaAnterior = usuarioBase?.asistencia || {};
+
+        const usuarioInicial = usuarioBase
+            ? {
+                ...usuarioBase,
+                asistencia: {
+                    ...asistenciaAnterior,
+                    aseguradora: '',
+                    numeroPoliza: '',
+                    telefonoEmergencia: '',
+                    comprobanteUrl: '',
+                    documentoUrl: asistenciaAnterior.documentoUrl || '',
+                    contactoEmergenciaNombre: asistenciaAnterior.contactoEmergenciaNombre || '',
+                    contactoEmergenciaTelefono: asistenciaAnterior.contactoEmergenciaTelefono || ''
+                }
+            }
             : null;
 
         const participantesIniciales = usuarioInicial ? [normalizarParticipante(usuarioInicial)] : [];
@@ -472,6 +516,7 @@ export const ViajeProvider = ({ children }) => {
             localStorage.removeItem('viaje_state');
             localStorage.removeItem('viaje_gastos');
             localStorage.removeItem('viaje_participantes');
+            localStorage.removeItem('viajando_respaldo_comprobante');
 
             alert('Viaje reiniciado. Ya pueden cargar los datos del nuevo viaje.');
         } catch (error) {

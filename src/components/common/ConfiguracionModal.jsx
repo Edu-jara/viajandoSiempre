@@ -4,6 +4,48 @@ import { useViaje } from '../../context/ViajeContext';
 import { subirImagenACloudinary } from '../../utils/cloudinary';
 import ConfigMonedas from './ConfigMonedas';
 
+
+const CLAVES_RESPALDO = {
+    comprobante: 'viajando_respaldo_comprobante',
+    documento: 'viajando_respaldo_documento'
+};
+
+const leerArchivoComoDataUrl = (file) =>
+    new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(file);
+    });
+
+export const guardarRespaldoLocal = async (tipo, file) => {
+    const clave = CLAVES_RESPALDO[tipo];
+    if (!clave || !file) return false;
+
+    try {
+        const dataUrl = await leerArchivoComoDataUrl(file);
+        localStorage.setItem(clave, dataUrl);
+        return true;
+    } catch (error) {
+        // Si la imagen es muy grande para localStorage (QuotaExceededError),
+        // no frenamos la subida a Cloudinary ni el guardado del viaje.
+        console.warn(`No se pudo guardar respaldo local de ${tipo}:`, error);
+        return false;
+    }
+};
+export const limpiarRespaldoLocal = (clave) => {
+    if (!clave) return;
+    try {
+        localStorage.removeItem(clave);
+    } catch (error) {
+        console.warn(`No se pudo eliminar ${clave} de localStorage:`, error);
+    }
+};
+
+
+
+
+
 const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
     const {
         participantes,
@@ -37,10 +79,20 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
         cotizacion: viajeState?.cotizacion ?? defaultFormData.cotizacion,
         usuario: {
             ...defaultFormData.usuario,
-            ...(viajeState?.usuario || {})
+            ...(viajeState?.usuario || {}),
+            asistencia: {
+                aseguradora: '',
+                numeroPoliza: '',
+                telefono24hs: '',
+                whatsapp: '',
+                contactoEmergenciaNombre: '',
+                contactoEmergenciaTelefono: '',
+                comprobanteUrl: '',
+                documentoUrl: '',
+                ...(viajeState?.usuario?.asistencia || {})
+            }
         }
     }));
-
     const [nuevoAmigo, setNuevoAmigo] = useState({
         nombre: '',
         apellido: '',
@@ -50,6 +102,8 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
         fotoPerfil: ''
     });
 
+
+
     const [nombreNuevoViaje, setNombreNuevoViaje] = useState('');
     const [isEditandoPerfil, setIsEditandoPerfil] = useState(false);
 
@@ -58,6 +112,11 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
     const fileInputAmigoRef = useRef(null);
 
     const [subiendoFoto, setSubiendoFoto] = useState(false);
+
+    const fileInputComprobanteRef = useRef(null);
+    const fileInputDocumentoRef = useRef(null);
+    const [mostrarSeguroEnPerfil, setMostrarSeguroEnPerfil] = useState(false);
+
 
     useEffect(() => {
         if (isOpen) {
@@ -220,10 +279,22 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
                 cotizacion: cotizacionFinal
             };
 
-            const usuarioActual = formData?.usuario;
+            const usuarioActual = formData?.usuario || {};
+            const asistenciaFinal = {
+                aseguradora: '',
+                numeroPoliza: '',
+                telefono24hs: '',
+                whatsapp: '',
+                contactoEmergenciaNombre: '',
+                contactoEmergenciaTelefono: '',
+                comprobanteUrl: '',
+                documentoUrl: '',
+                ...(viajeState?.usuario?.asistencia || {}),
+                ...(usuarioActual.asistencia || {})
+            };
 
             if (usuarioActual?.nombre && usuarioActual.nombre.trim() !== '') {
-                const usuarioIdFinal = usuarioActual.id || `local_user_${Date.now()}`;
+                const usuarioIdFinal = usuarioActual.id || viajeState?.usuario?.id || `local_user_${Date.now()}`;
 
                 const usuarioConId = {
                     ...usuarioActual,
@@ -233,7 +304,8 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
                     apodo: (usuarioActual.apodo || '').trim(),
                     alias: (usuarioActual.alias || '').trim(),
                     descripcion: (usuarioActual.descripcion || '').trim(),
-                    fotoPerfil: usuarioActual.fotoPerfil || ''
+                    fotoPerfil: usuarioActual.fotoPerfil || '',
+                    asistencia: asistenciaFinal
                 };
 
                 const viajeActualizado = {
@@ -249,13 +321,15 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
                 if (typeof sincronizarUsuarioEnGrupo === 'function') {
                     await sincronizarUsuarioEnGrupo(usuarioConId);
                 }
-            } else {
-                if (typeof onGuardar === 'function') {
-                    await onGuardar({
-                        ...formData,
-                        ...datosMoneda
-                    });
-                }
+            } else if (typeof onGuardar === 'function') {
+                await onGuardar({
+                    ...formData,
+                    ...datosMoneda,
+                    usuario: {
+                        ...usuarioActual,
+                        asistencia: asistenciaFinal
+                    }
+                });
             }
 
             onClose();
@@ -265,6 +339,117 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
         }
     };
 
+
+    const handleAsistenciaChange = (e) => {
+        const { name, value } = e.target;
+        setFormData((prev) => ({
+            ...prev,
+            usuario: {
+                ...(prev?.usuario || {}),
+                asistencia: {
+                    ...(prev?.usuario?.asistencia || {}),
+                    [name]: value
+                }
+            }
+        }));
+    };
+
+    const handleComprobanteChange = async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+
+        setSubiendoFoto(true);
+        try {
+            await guardarRespaldoLocal('comprobante', file);
+            const urlComprobante = await subirImagenACloudinary(file, "viajando-siempre/seguros");
+            setFormData((prev) => ({
+                ...prev,
+                usuario: {
+                    ...(prev?.usuario || {}),
+                    asistencia: {
+                        ...(prev?.usuario?.asistencia || {}),
+                        comprobanteUrl: urlComprobante
+                    }
+                }
+            }));
+        } catch (error) {
+            console.error("Error al subir el comprobante:", error);
+            alert("No se pudo subir la foto del comprobante. Probá de nuevo.");
+        } finally {
+            setSubiendoFoto(false);
+            e.target.value = "";
+        }
+    };
+
+    const handleDocumentoChange = async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+
+        setSubiendoFoto(true);
+        try {
+            await guardarRespaldoLocal('documento', file);
+            const urlDocumento = await subirImagenACloudinary(file, "viajando-siempre/documentos");
+            setFormData((prev) => ({
+                ...prev,
+                usuario: {
+                    ...(prev?.usuario || {}),
+                    asistencia: {
+                        ...(prev?.usuario?.asistencia || {}),
+                        documentoUrl: urlDocumento
+                    }
+                }
+            }));
+        } catch (error) {
+            console.error("Error al subir la foto del pasaporte/DNI:", error);
+            alert("No se pudo subir la foto del documento. Probá de nuevo.");
+        } finally {
+            setSubiendoFoto(false);
+            e.target.value = "";
+        }
+    };
+
+    const handleQuitarComprobante = () => {
+        limpiarRespaldoLocal('viajando_respaldo_comprobante');
+        setFormData((prev) => ({
+            ...prev,
+            usuario: {
+                ...(prev?.usuario || {}),
+                asistencia: {
+                    ...(prev?.usuario?.asistencia || {}),
+                    comprobanteUrl: ''
+                }
+            }
+        }));
+    };
+
+    const handleQuitarDocumento = () => {
+        limpiarRespaldoLocal('viajando_respaldo_documento');
+        setFormData((prev) => ({
+            ...prev,
+            usuario: {
+                ...(prev?.usuario || {}),
+                asistencia: {
+                    ...(prev?.usuario?.asistencia || {}),
+                    documentoUrl: ''
+                }
+            }
+        }));
+    };
+
+    const obtenerRespaldoSeguro = (clave) => {
+        try {
+            return localStorage.getItem(clave) || '';
+        } catch {
+            return '';
+        }
+    };
+
+    const respaldoDocumento = obtenerRespaldoSeguro('viajando_respaldo_documento');
+    const srcDocumentoPreview = formData?.usuario?.asistencia?.documentoUrl || respaldoDocumento;
+
+    const respaldoComprobante = obtenerRespaldoSeguro('viajando_respaldo_comprobante');
+    const srcComprobantePreview = formData?.usuario?.asistencia?.comprobanteUrl || respaldoComprobante;
+
     return (
         <div className="fixed inset-0 z-[99999] flex items-end sm:items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md transition-opacity">
 
@@ -272,6 +457,8 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
             <input type="file" ref={fileInputPortadaRef} onChange={handlePortadaChange} accept="image/*" className="hidden" />
             <input type="file" ref={fileInputPerfilRef} onChange={handlePerfilChange} accept="image/*" className="hidden" />
             <input type="file" ref={fileInputAmigoRef} onChange={handleAmigoFotoChange} accept="image/*" className="hidden" />
+            <input type="file" ref={fileInputComprobanteRef} onChange={handleComprobanteChange} accept="image/*" className="hidden" />
+            <input type="file" ref={fileInputDocumentoRef} onChange={handleDocumentoChange} accept="image/*" className="hidden" />
 
             <div className="w-full max-w-lg max-h-[85vh] bg-zinc-900 border border-zinc-800 rounded-3xl shadow-2xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200 mb-2 sm:mb-0">
 
@@ -516,7 +703,204 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
                                         ✓ Guardar Perfil
                                     </button>
                                 </div>
+
                             )}
+                            <div className="pt-2 border-t border-zinc-800/70 space-y-3">
+                                <button
+                                    type="button"
+                                    onClick={() => setMostrarSeguroEnPerfil((prev) => !prev)}
+                                    className="w-full flex items-center justify-between px-3.5 py-2.5 bg-zinc-900 hover:bg-zinc-800/90 border border-zinc-800 rounded-xl text-left transition-all cursor-pointer"
+                                >
+                                    <div>
+                                        <p className="text-xs font-bold text-amber-400">
+                                            Asistencia médica, contacto y pasaporte
+                                        </p>
+                                        <p className="text-[11px] text-zinc-400">
+                                            {formData?.usuario?.asistencia?.aseguradora || formData?.usuario?.asistencia?.numeroPoliza
+                                                ? `${formData.usuario.asistencia.aseguradora || 'Seguro'} · ${formData.usuario.asistencia.numeroPoliza || 'Sin póliza'}`
+                                                : 'Respaldo personal — Solo visible para vos'}
+                                        </p>
+                                    </div>
+                                    <span className="text-[11px] font-bold text-zinc-300">
+                                        {mostrarSeguroEnPerfil ? 'Ocultar' : 'Configurar'}
+                                    </span>
+                                </button>
+
+                                {mostrarSeguroEnPerfil && (
+                                    <div className="space-y-3 p-3.5 bg-zinc-900/60 border border-zinc-800 rounded-2xl">
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                            <div className="space-y-1">
+                                                <label className="block text-[10px] font-bold text-zinc-400 uppercase tracking-wider">
+                                                    Aseguradora
+                                                </label>
+                                                <input
+                                                    type="text"
+                                                    name="aseguradora"
+                                                    value={formData?.usuario?.asistencia?.aseguradora || ''}
+                                                    onChange={handleAsistenciaChange}
+                                                    placeholder="Ej: Assist Card"
+                                                    className="w-full px-3 py-2.5 bg-zinc-950 border border-zinc-800 rounded-xl text-white text-xs font-medium focus:outline-none focus:border-amber-500"
+                                                />
+                                            </div>
+
+                                            <div className="space-y-1">
+                                                <label className="block text-[10px] font-bold text-zinc-400 uppercase tracking-wider">
+                                                    Nro. de póliza / voucher
+                                                </label>
+                                                <input
+                                                    type="text"
+                                                    name="numeroPoliza"
+                                                    value={formData?.usuario?.asistencia?.numeroPoliza || ''}
+                                                    onChange={handleAsistenciaChange}
+                                                    placeholder="Ej: 123456789"
+                                                    className="w-full px-3 py-2.5 bg-zinc-950 border border-zinc-800 rounded-xl text-white text-xs font-medium focus:outline-none focus:border-amber-500"
+                                                />
+                                            </div>
+                                        </div>
+
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                            <div className="space-y-1">
+                                                <label className="block text-[10px] font-bold text-zinc-400 uppercase tracking-wider">
+                                                    Teléfono central 24 hs
+                                                </label>
+                                                <input
+                                                    type="tel"
+                                                    name="telefono24hs"
+                                                    value={formData?.usuario?.asistencia?.telefono24hs || ''}
+                                                    onChange={handleAsistenciaChange}
+                                                    placeholder="Ej: +54 11 5555-5555"
+                                                    className="w-full px-3 py-2.5 bg-zinc-950 border border-zinc-800 rounded-xl text-white text-xs font-medium focus:outline-none focus:border-amber-500"
+                                                />
+                                            </div>
+
+                                            <div className="space-y-1">
+                                                <label className="block text-[10px] font-bold text-zinc-400 uppercase tracking-wider">
+                                                    WhatsApp asistencia
+                                                </label>
+                                                <input
+                                                    type="tel"
+                                                    name="whatsapp"
+                                                    value={formData?.usuario?.asistencia?.whatsapp || ''}
+                                                    onChange={handleAsistenciaChange}
+                                                    placeholder="Con cód. país, ej: 5491155555555"
+                                                    className="w-full px-3 py-2.5 bg-zinc-950 border border-zinc-800 rounded-xl text-white text-xs font-medium focus:outline-none focus:border-amber-500"
+                                                />
+                                            </div>
+                                        </div>
+
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                            <div className="space-y-1 min-w-0">
+                                                <label className="block text-[10px] font-bold text-zinc-400 uppercase tracking-normal whitespace-nowrap truncate">
+                                                    Contacto Familiar de Emergencia
+                                                </label>
+                                                <input
+                                                    type="text"
+                                                    name="contactoEmergenciaNombre"
+                                                    value={formData?.usuario?.asistencia?.contactoEmergenciaNombre || ''}
+                                                    onChange={handleAsistenciaChange}
+                                                    placeholder="Nombre del familiar"
+                                                    className="w-full px-3 py-2.5 bg-zinc-950 border border-zinc-800 rounded-xl text-white text-xs font-medium focus:outline-none focus:border-emerald-500"
+                                                />
+                                            </div>
+                                        </div>
+                                    </div>
+                                )}
+                                <div className="flex flex-col gap-2 pt-1">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => fileInputComprobanteRef.current?.click()}
+                                            disabled={subiendoFoto}
+                                            className="px-3 py-2 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 text-amber-300 text-xs font-bold rounded-xl transition-colors cursor-pointer"
+                                        >
+                                            {formData?.usuario?.asistencia?.comprobanteUrl
+                                                ? 'Cambiar comprobante'
+                                                : 'Subir foto comprobante'}
+                                        </button>
+
+                                        {srcComprobantePreview && (
+                                            <button
+                                                type="button"
+                                                disabled={subiendoFoto}
+                                                onClick={handleQuitarComprobante}
+                                                className="px-3 py-2 bg-red-950/40 hover:bg-red-900/50 disabled:opacity-50 border border-red-500/30 text-red-300 text-xs font-bold rounded-xl transition-colors cursor-pointer"
+                                            >
+                                                Quitar comprobante
+                                            </button>
+                                        )}
+                                    </div>
+
+                                    {srcComprobantePreview && (
+                                        <div className="flex items-center gap-3 p-2.5 bg-zinc-900/90 border border-amber-500/30 rounded-xl">
+                                            <img
+                                                src={srcComprobantePreview}
+                                                alt="Miniatura comprobante de asistencia"
+                                                onError={(e) => {
+                                                    if (respaldoComprobante && e.currentTarget.src !== respaldoComprobante) {
+                                                        e.currentTarget.src = respaldoComprobante;
+                                                    }
+                                                }}
+                                                className="w-12 h-12 rounded-lg object-cover border border-zinc-700 bg-zinc-950 shrink-0"
+                                            />
+                                            <div className="min-w-0 flex-1">
+                                                <p className="text-[11px] font-bold text-amber-300 truncate">
+                                                    ✓ Comprobante listo
+                                                </p>
+                                                <p className="text-[10px] text-zinc-400 truncate">
+                                                    Guardado con respaldo local
+                                                </p>
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => fileInputDocumentoRef.current?.click()}
+                                            disabled={subiendoFoto}
+                                            className="px-3 py-2 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 text-emerald-300 text-xs font-bold rounded-xl transition-colors cursor-pointer"
+                                        >
+                                            {formData?.usuario?.asistencia?.documentoUrl
+                                                ? 'Cambiar pasaporte/DNI'
+                                                : 'Subir foto pasaporte/DNI'}
+                                        </button>
+
+                                        {srcDocumentoPreview && (
+                                            <button
+                                                type="button"
+                                                disabled={subiendoFoto}
+                                                onClick={handleQuitarDocumento}
+                                                className="px-3 py-2 bg-red-950/40 hover:bg-red-900/50 disabled:opacity-50 border border-red-500/30 text-red-300 text-xs font-bold rounded-xl transition-colors cursor-pointer"
+                                            >
+                                                Quitar pasaporte/DNI
+                                            </button>
+                                        )}
+                                    </div>
+
+                                    {srcDocumentoPreview && (
+                                        <div className="flex items-center gap-3 p-2.5 bg-zinc-900/90 border border-emerald-500/30 rounded-xl">
+                                            <img
+                                                src={srcDocumentoPreview}
+                                                alt="Miniatura pasaporte o DNI"
+                                                onError={(e) => {
+                                                    if (respaldoDocumento && e.currentTarget.src !== respaldoDocumento) {
+                                                        e.currentTarget.src = respaldoDocumento;
+                                                    }
+                                                }}
+                                                className="w-12 h-12 rounded-lg object-cover border border-zinc-700 bg-zinc-950 shrink-0"
+                                            />
+                                            <div className="min-w-0 flex-1">
+                                                <p className="text-[11px] font-bold text-emerald-300 truncate">
+                                                    ✓ Pasaporte / DNI listo
+                                                </p>
+                                                <p className="text-[10px] text-zinc-400 truncate">
+                                                    Guardado con respaldo local
+                                                </p>
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
                         </div>
 
                         {/* BOTÓN GUARDAR PRINCIPAL */}
@@ -529,7 +913,6 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
                                 <Check className="w-4 h-4 stroke-[3]" /> Guardar Cambios y Continuar
                             </button>
                         </div>
-
                     </form>
 
                     {/* SECCIÓN 3: INTEGRANTES DEL GRUPO */}
@@ -655,7 +1038,7 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
                         </div>
 
                         <p className="text-[11px] text-zinc-400 leading-relaxed">
-                            Borra todos los gastos e integrantes compartidos en el grupo para arrancar de cero o pasar a un próximo viaje.
+                            Limpia gastos, integrantes y datos de la póliza anterior para arrancar un nuevo viaje, conservando tu documento y contacto de emergencia si ya los cargaste.
                         </p>
 
                         <input
@@ -675,7 +1058,6 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
                             <RotateCcw className="w-4 h-4" /> Reiniciar Viaje Compartido
                         </button>
                     </div>
-
                 </div>
             </div>
         </div>
