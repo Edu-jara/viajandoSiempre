@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { X, Camera, MapPin, User, Check, Compass, Users, UserPlus, RotateCcw } from 'lucide-react';
+import { X, Camera, MapPin, User, Check, Compass, Users, RotateCcw } from 'lucide-react';
 import { useViaje } from '../../context/ViajeContext';
 import { subirImagenACloudinary } from '../../utils/cloudinary';
 import ConfigMonedas from './ConfigMonedas';
@@ -55,7 +55,6 @@ const obtenerRespaldoSeguro = (clave) => {
 const ConfiguracionModal = ({ isOpen, onClose, viajeState: viajeStateProp, onGuardar }) => {
     const {
         participantes,
-        agregarParticipante,
         sincronizarUsuarioEnGrupo,
         reiniciarViaje,
         viajeState,
@@ -72,6 +71,7 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState: viajeStateProp, onGua
         cambiarIdioma
     } = useViaje();
 
+    const estadoViaje = viajeStateProp || viajeState;
     const esIngles = idioma === 'en';
     const t = (es, en) => (esIngles ? en : es);
 
@@ -94,13 +94,13 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState: viajeStateProp, onGua
 
     const [formData, setFormData] = useState(() => ({
         ...defaultFormData,
-        ...(viajeState || {}),
-        monedaDestino: viajeState?.monedaDestino || defaultFormData.monedaDestino,
-        monedaOrigen: viajeState?.monedaOrigen || defaultFormData.monedaOrigen,
-        cotizacion: viajeState?.cotizacion ?? defaultFormData.cotizacion,
+        ...(estadoViaje || {}),
+        monedaDestino: estadoViaje?.monedaDestino || defaultFormData.monedaDestino,
+        monedaOrigen: estadoViaje?.monedaOrigen || defaultFormData.monedaOrigen,
+        cotizacion: estadoViaje?.cotizacion ?? defaultFormData.cotizacion,
         usuario: {
             ...defaultFormData.usuario,
-            ...(viajeState?.usuario || {}),
+            ...(estadoViaje?.usuario || {}),
             asistencia: {
                 aseguradora: '',
                 numeroPoliza: '',
@@ -110,18 +110,11 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState: viajeStateProp, onGua
                 contactoEmergenciaTelefono: '',
                 comprobanteUrl: '',
                 documentoUrl: '',
-                ...(viajeState?.usuario?.asistencia || {})
+                ...(estadoViaje?.usuario?.asistencia || {})
             }
         }
     }));
-    const [nuevoAmigo, setNuevoAmigo] = useState({
-        nombre: '',
-        apellido: '',
-        apodo: '',
-        alias: '',
-        descripcion: '',
-        fotoPerfil: ''
-    });
+
 
     const LINK_MERCADO_PAGO = 'https://mpago.la/TU_LINK_ARGENTINA';
     const LINK_GUMROAD_USD = 'https://tuusuario.gumroad.com/l/group-trip-license';
@@ -132,7 +125,6 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState: viajeStateProp, onGua
 
     const fileInputPortadaRef = useRef(null);
     const fileInputPerfilRef = useRef(null);
-    const fileInputAmigoRef = useRef(null);
 
     const [subiendoFoto, setSubiendoFoto] = useState(false);
 
@@ -180,15 +172,15 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState: viajeStateProp, onGua
         };
 
 
-        const usuarioOrigen = viajeState?.usuario;
+        const usuarioOrigen = estadoViaje?.usuario;
 
         setFormData({
-            nombreViaje: viajeState?.nombreViaje || t('Mi Viaje', 'My Trip'),
-            portadaViaje: viajeState?.portadaViaje || '',
-            monedaDestino: viajeState?.monedaDestino || defaultFormData.monedaDestino,
-            monedaOrigen: viajeState?.monedaOrigen || defaultFormData.monedaOrigen,
-            cotizacion: viajeState?.cotizacion ?? 1,
-            participantes: Array.isArray(viajeState?.participantes) ? viajeState.participantes : [],
+            nombreViaje: estadoViaje?.nombreViaje || t('Mi Viaje', 'My Trip'),
+            portadaViaje: estadoViaje?.portadaViaje || '',
+            monedaDestino: estadoViaje?.monedaDestino || defaultFormData.monedaDestino,
+            monedaOrigen: estadoViaje?.monedaOrigen || defaultFormData.monedaOrigen,
+            cotizacion: estadoViaje?.cotizacion ?? 1,
+            participantes: Array.isArray(estadoViaje?.participantes) ? estadoViaje.participantes : [],
             usuario: usuarioOrigen
                 ? {
                     ...usuarioOrigen,
@@ -202,12 +194,13 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState: viajeStateProp, onGua
                     nombre: '',
                     apellido: '',
                     apodo: '',
-                    fotoUrl: '',
-                    aliasCbu: '',
+                    fotoPerfil: '',
+                    alias: '',
+                    descripcion: '',
                     asistencia: baseAsistencia
                 }
         });
-    }, [isOpen, viajeState]);
+    }, [isOpen, estadoViaje]);
 
     if (!isOpen) return null;
 
@@ -263,50 +256,6 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState: viajeStateProp, onGua
         }
     };
 
-    const handleAmigoFotoChange = async (e) => {
-        const file = e.target.files?.[0];
-        if (!file) return;
-
-        setSubiendoFoto(true);
-        try {
-            const urlAmigo = await subirImagenACloudinary(file, "viajando-siempre/integrantes");
-            setNuevoAmigo(prev => ({ ...prev, fotoPerfil: urlAmigo }));
-        } catch (error) {
-            console.error("Error al subir la foto del integrante a Cloudinary:", error);
-            alert(t('No se pudo subir la foto del integrante. Probá de nuevo.', 'Could not upload member photo. Please try again.'));
-        } finally {
-            setSubiendoFoto(false);
-            e.target.value = "";
-        }
-    };
-
-    const handleSumarAmigo = async (e) => {
-        e.preventDefault();
-        if (!nuevoAmigo.nombre.trim()) {
-            alert(t('Por lo menos ingresa el nombre del integrante', 'Please enter at least the member\'s first name'));
-            return;
-        }
-
-        await agregarParticipante({
-            id: `user_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-            nombre: nuevoAmigo.nombre.trim(),
-            apellido: (nuevoAmigo.apellido || '').trim(),
-            apodo: (nuevoAmigo.apodo || '').trim(),
-            alias: (nuevoAmigo.alias || '').trim(),
-            descripcion: (nuevoAmigo.descripcion || '').trim(),
-            fotoPerfil: nuevoAmigo.fotoPerfil || ''
-        });
-
-        setNuevoAmigo({
-            nombre: '',
-            apellido: '',
-            apodo: '',
-            alias: '',
-            descripcion: '',
-            fotoPerfil: ''
-        });
-    };
-
     const handleReiniciarClick = async () => {
         if (typeof reiniciarViaje !== 'function') return;
         const nombreAUsar = nombreNuevoViaje.trim() || 'Nuevo Viaje';
@@ -318,25 +267,7 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState: viajeStateProp, onGua
     const handleSubmit = async (e) => {
         e.preventDefault();
         try {
-            if (nuevoAmigo?.nombre?.trim()) {
-                await agregarParticipante({
-                    id: `user_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-                    nombre: nuevoAmigo.nombre.trim(),
-                    apellido: (nuevoAmigo.apellido || '').trim(),
-                    apodo: (nuevoAmigo.apodo || '').trim(),
-                    alias: (nuevoAmigo.alias || '').trim(),
-                    descripcion: (nuevoAmigo.descripcion || '').trim(),
-                    fotoPerfil: nuevoAmigo.fotoPerfil || ''
-                });
-                setNuevoAmigo({
-                    nombre: '',
-                    apellido: '',
-                    apodo: '',
-                    alias: '',
-                    descripcion: '',
-                    fotoPerfil: ''
-                });
-            }
+
 
             const destinoFinal = formData?.monedaDestino || 'ARS';
             const origenFinal = formData?.monedaOrigen || 'USD';
@@ -364,12 +295,12 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState: viajeStateProp, onGua
                 contactoEmergenciaTelefono: '',
                 comprobanteUrl: '',
                 documentoUrl: '',
-                ...(viajeState?.usuario?.asistencia || {}),
+                ...(estadoViaje?.usuario?.asistencia || {}),
                 ...(usuarioActual.asistencia || {})
             };
 
             if (usuarioActual?.nombre && usuarioActual.nombre.trim() !== '') {
-                const usuarioIdFinal = usuarioActual.id || viajeState?.usuario?.id || `local_user_${Date.now()}`;
+                const usuarioIdFinal = usuarioActual.id || estadoViaje?.usuario?.id || `local_user_${Date.now()}`;
 
                 const usuarioConId = {
                     ...usuarioActual,
@@ -580,10 +511,10 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState: viajeStateProp, onGua
 
     const handleCompartirWhatsApp = () => {
         if (!linkInvitacion) return;
-        const titulo = formData?.nombreViaje || viajeState?.nombreViaje || 'Viaje Grupal';
+        const titulo = formData?.nombreViaje || estadoViaje?.nombreViaje || 'Viaje Grupal';
         const texto = t(
-            `Sumate al viaje "${titulo}" en Viajando Siempre: ${linkInvitacion}`,
-            `Join the trip "${titulo}" on Viajando Siempre: ${linkInvitacion}`
+            `Sumate al viaje "${titulo}" en EnRuta: ${linkInvitacion}`,
+            `Join the trip "${titulo}" on EnRuta: ${linkInvitacion}`
         );
         window.open(`https://wa.me/?text=${encodeURIComponent(texto)}`, '_blank', 'noopener,noreferrer');
     };
@@ -594,7 +525,6 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState: viajeStateProp, onGua
             {/* Inputs de archivos ocultos */}
             <input type="file" ref={fileInputPortadaRef} onChange={handlePortadaChange} accept="image/*" className="hidden" />
             <input type="file" ref={fileInputPerfilRef} onChange={handlePerfilChange} accept="image/*" className="hidden" />
-            <input type="file" ref={fileInputAmigoRef} onChange={handleAmigoFotoChange} accept="image/*" className="hidden" />
             <input type="file" ref={fileInputComprobanteRef} onChange={handleComprobanteChange} accept="image/*" className="hidden" />
             <input type="file" ref={fileInputDocumentoRef} onChange={handleDocumentoChange} accept="image/*" className="hidden" />
 
@@ -1063,17 +993,18 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState: viajeStateProp, onGua
                                     )}
                                 </div>
                             </div>
-                        </div>
 
-                        {/* BOTÓN GUARDAR PRINCIPAL */}
-                        <div>
-                            <button
-                                type="submit"
-                                disabled={subiendoFoto}
-                                className="w-full py-4 bg-gradient-to-r from-emerald-500 to-emerald-400 hover:from-emerald-400 hover:to-emerald-300 text-zinc-950 font-black text-xs uppercase tracking-widest rounded-2xl shadow-lg shadow-emerald-500/20 transition-all flex items-center justify-center gap-2 active:scale-[0.98] cursor-pointer"
-                            >
-                                <Check className="w-4 h-4 stroke-[3]" /> {t('Guardar Cambios y Continuar', 'Save Changes & Continue')}
-                            </button>
+
+                            {/* BOTÓN GUARDAR PRINCIPAL */}
+                            <div>
+                                <button
+                                    type="submit"
+                                    disabled={subiendoFoto}
+                                    className="w-full py-4 bg-gradient-to-r from-emerald-500 to-emerald-400 hover:from-emerald-400 hover:to-emerald-300 text-zinc-950 font-black text-xs uppercase tracking-widest rounded-2xl shadow-lg shadow-emerald-500/20 transition-all flex items-center justify-center gap-2 active:scale-[0.98] cursor-pointer"
+                                >
+                                    <Check className="w-4 h-4 stroke-[3]" /> {t('Guardar Cambios y Continuar', 'Save Changes & Continue')}
+                                </button>
+                            </div>
                         </div>
                     </form>
                     {/* BLOQUE LICENCIA, CREAR GRUPO Y WHATSAPP */}
@@ -1180,7 +1111,7 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState: viajeStateProp, onGua
                                     <div className={`p-3 bg-zinc-900/80 border border-zinc-800 rounded-xl flex flex-col justify-between gap-2.5 ${esIngles ? 'order-2' : 'order-1'}`}>
                                         <div className="space-y-1">
                                             <p className="text-[11px] font-bold text-amber-400 uppercase tracking-wider">
-                                                t('Argentina (ARS)', 'Argentina (ARS)')
+                                                {t('Argentina (ARS)', 'Argentina (ARS)')}
                                             </p>
                                             <p className="text-[11px] text-zinc-300 leading-snug">
                                                 {t(
@@ -1201,8 +1132,8 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState: viajeStateProp, onGua
                                             <a
                                                 href={`https://wa.me/${WHATSAPP_SOPORTE}?text=${encodeURIComponent(
                                                     t(
-                                                        'Hola! Ya aboné la licencia para Viajando Siempre en Mercado Pago y te paso el comprobante para recibir mi código.',
-                                                        'Hi! I already paid for the Viajando Siempre license via Mercado Pago and I am sending my receipt to get my code.'
+                                                        'Hola! Ya aboné la licencia para EnRuta en Mercado Pago y te paso el comprobante para recibir mi código.',
+                                                        'Hi! I already paid for the EnRuta license via Mercado Pago and I am sending my receipt to get my code.'
                                                     )
                                                 )}`}
                                                 target="_blank"
@@ -1299,117 +1230,48 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState: viajeStateProp, onGua
                     </div>
 
                     {/* SECCIÓN 3: INTEGRANTES DEL GRUPO */}
-                    <div className="bg-zinc-950/50 border border-zinc-800/70 rounded-2xl p-4 sm:p-5 space-y-4">
-                        <div className="flex items-center gap-2 pb-3 border-b border-zinc-800/60">
-                            <Users className="w-4 h-4 text-amber-500" />
-                            <h3 className="text-xs font-extrabold text-amber-400 uppercase tracking-widest">
-                                {t('3. Integrantes del Viaje', '3. Group Members')} ({participantes.length})
-                            </h3>
-                        </div>
-
-                        <div className="bg-zinc-900/40 border border-zinc-800/80 rounded-2xl p-3.5 space-y-3">
-                            <div className="flex items-center gap-3">
-                                <div
-                                    onClick={() => fileInputAmigoRef.current?.click()}
-                                    className="w-12 h-12 rounded-xl bg-zinc-900 border border-zinc-800 overflow-hidden cursor-pointer relative group flex items-center justify-center shrink-0 bg-cover bg-center transition-all hover:border-amber-500"
-                                    style={{
-                                        backgroundImage: nuevoAmigo.fotoPerfil ? `url("${nuevoAmigo.fotoPerfil}")` : undefined
-                                    }}
-                                    title={t('Subir foto del integrante', 'Upload member photo')}
-                                >
-                                    {!nuevoAmigo.fotoPerfil && <Camera className="w-4 h-4 text-zinc-400" />}
-                                    <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                                        <Camera className="w-3 h-3 text-amber-400" />
-                                    </div>
-                                </div>
-
-                                <div className="grid grid-cols-2 gap-2 flex-1">
-                                    <input
-                                        type="text"
-                                        value={nuevoAmigo.nombre}
-                                        onChange={(e) => setNuevoAmigo(prev => ({ ...prev, nombre: e.target.value }))}
-                                        placeholder={t('Nombre *', 'First name *')}
-                                        className="w-full px-3 py-2 bg-zinc-900 border border-zinc-800 rounded-xl text-white text-xs font-medium focus:outline-none focus:border-amber-500"
-                                    />
-                                    <input
-                                        type="text"
-                                        value={nuevoAmigo.apellido}
-                                        onChange={(e) => setNuevoAmigo(prev => ({ ...prev, apellido: e.target.value }))}
-                                        placeholder={t('Apellido', 'Last name')}
-                                        className="w-full px-3 py-2 bg-zinc-900 border border-zinc-800 rounded-xl text-white text-xs font-medium focus:outline-none focus:border-amber-500"
-                                    />
-                                </div>
+                    {!modoSolo && (
+                        <div className="bg-zinc-950/50 border border-zinc-800/70 rounded-2xl p-4 sm:p-5 space-y-4">
+                            <div className="flex items-center gap-2 pb-3 border-b border-zinc-800/60">
+                                <Users className="w-4 h-4 text-amber-500" />
+                                <h3 className="text-xs font-extrabold text-amber-400 uppercase tracking-widest">
+                                    {t('3. Integrantes del Viaje', '3. Group Members')} ({Array.isArray(participantes) ? participantes.length : 0})
+                                </h3>
                             </div>
 
-                            <div className="space-y-2.5">
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                    <input
-                                        type="text"
-                                        value={nuevoAmigo.apodo || ''}
-                                        onChange={(e) => setNuevoAmigo(prev => ({ ...prev, apodo: e.target.value }))}
-                                        placeholder={t('Apodo (Ej: Tano, Colo...)', 'Nickname (E.g., Sam, Alex...)')}
-                                        className="w-full px-3 py-2 bg-zinc-900 border border-zinc-800 rounded-xl text-white text-xs font-medium focus:outline-none focus:border-amber-500"
-                                    />
+                            <div className="space-y-2 max-h-36 overflow-y-auto pr-1">
+                                {(Array.isArray(participantes) ? participantes : []).map((p, index) => {
+                                    const detallePago = [p.alias, p.descripcion].filter(Boolean).join(' · ');
 
-                                    <input
-                                        type="text"
-                                        value={nuevoAmigo.alias || ''}
-                                        onChange={(e) => setNuevoAmigo(prev => ({ ...prev, alias: e.target.value }))}
-                                        placeholder={t('Dato de cobro (@usuario, alias, cel...)', 'Payment handle (@handle, alias, phone...)')}
-                                        className="w-full px-3 py-2 bg-zinc-900 border border-zinc-800 rounded-xl text-white text-xs font-medium focus:outline-none focus:border-amber-500"
-                                    />
-                                </div>
-
-                                <input
-                                    type="text"
-                                    value={nuevoAmigo.descripcion || ''}
-                                    onChange={(e) => setNuevoAmigo(prev => ({ ...prev, descripcion: e.target.value }))}
-                                    placeholder={t('Descripción (Ej: Banco Provincia, MP, Venmo...)', 'Note (E.g., Venmo, Zelle, bank...)')}
-                                    className="w-full px-3 py-2 bg-zinc-900 border border-zinc-800 rounded-xl text-white text-xs font-medium focus:outline-none focus:border-amber-500"
-                                />
-
-                                <button
-                                    type="button"
-                                    onClick={handleSumarAmigo}
-                                    disabled={subiendoFoto}
-                                    className="w-full py-2.5 px-4 bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-zinc-950 font-black text-xs uppercase rounded-xl flex items-center justify-center gap-1.5 cursor-pointer transition-all"
-                                >
-                                    <UserPlus className="w-4 h-4" /> {t('Sumar', 'Add')}
-                                </button>
-                            </div>
-                        </div>
-
-                        <div className="space-y-2 max-h-36 overflow-y-auto pr-1">
-                            {participantes.map((p, index) => {
-                                const detallePago = [p.alias, p.descripcion].filter(Boolean).join(' · ');
-
-                                return (
-                                    <div key={p.id || index} className="flex items-center justify-between p-2.5 bg-zinc-900/60 border border-zinc-800 rounded-xl">
-                                        <div className="flex items-center gap-2.5 min-w-0">
-                                            <div
-                                                className="w-7 h-7 rounded-full bg-zinc-800 border border-zinc-700 overflow-hidden flex items-center justify-center text-[11px] font-bold text-amber-400 bg-cover bg-center shrink-0"
-                                                style={{
-                                                    backgroundImage: p.fotoPerfil ? `url("${p.fotoPerfil}")` : undefined
-                                                }}
-                                            >
-                                                {!p.fotoPerfil && (p.nombre ? p.nombre.charAt(0).toUpperCase() : 'U')}
-                                            </div>
-                                            <div className="min-w-0">
-                                                <p className="text-xs font-semibold text-zinc-200 truncate">
-                                                    {p.nombre} {p.apellido || ''} {p.apodo ? `("${p.apodo}")` : ''}
-                                                </p>
-                                                {detallePago && (
-                                                    <p className="text-[11px] text-zinc-400 truncate">
-                                                        {detallePago}
+                                    return (
+                                        <div key={p.id || index} className="flex items-center justify-between p-2.5 bg-zinc-900/60 border border-zinc-800 rounded-xl">
+                                            <div className="flex items-center gap-2.5 min-w-0">
+                                                <div
+                                                    className="w-7 h-7 rounded-full bg-zinc-800 border border-zinc-700 overflow-hidden flex items-center justify-center text-[11px] font-bold text-amber-400 bg-cover bg-center shrink-0"
+                                                    style={{
+                                                        backgroundImage: p.fotoPerfil ? `url("${p.fotoPerfil}")` : undefined
+                                                    }}
+                                                >
+                                                    {!p.fotoPerfil && (p.nombre ? p.nombre.charAt(0).toUpperCase() : 'U')}
+                                                </div>
+                                                <div className="min-w-0">
+                                                    <p className="text-xs font-semibold text-zinc-200 truncate">
+                                                        {p.nombre} {p.apellido || ''} {p.apodo ? `("${p.apodo}")` : ''}
                                                     </p>
-                                                )}
+                                                    {detallePago && (
+                                                        <p className="text-[11px] text-zinc-400 truncate">
+                                                            {detallePago}
+                                                        </p>
+                                                    )}
+                                                </div>
                                             </div>
                                         </div>
-                                    </div>
-                                );
-                            })}
+                                    );
+                                })}
+                            </div>
                         </div>
-                    </div>
+                    )}
+
 
                     {/* SECCIÓN 4: REINICIAR / NUEVO VIAJE */}
                     <div className="bg-red-950/20 border border-red-900/40 rounded-2xl p-4 sm:p-5 space-y-3">
