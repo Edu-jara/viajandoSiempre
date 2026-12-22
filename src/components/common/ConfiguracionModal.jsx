@@ -43,16 +43,37 @@ export const limpiarRespaldoLocal = (clave) => {
 };
 
 
+const obtenerRespaldoSeguro = (clave) => {
+    try {
+        return localStorage.getItem(clave) || '';
+    } catch {
+        return '';
+    }
+};
 
 
-
-const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
+const ConfiguracionModal = ({ isOpen, onClose, viajeState: viajeStateProp, onGuardar }) => {
     const {
         participantes,
         agregarParticipante,
         sincronizarUsuarioEnGrupo,
-        reiniciarViaje
+        reiniciarViaje,
+        viajeState,
+        viajeId,
+        modoSolo,
+        licenciaActiva,
+        activarLicencia,
+        crearViajeGrupal,
+        salirDelViajeGrupal,
+        construirLinkViaje,
+        gruposRecientes = [],
+        conectarAViajeGrupal,
+        idioma = 'es',
+        cambiarIdioma
     } = useViaje();
+
+    const esIngles = idioma === 'en';
+    const t = (es, en) => (esIngles ? en : es);
 
     const defaultFormData = {
         nombreViaje: '',
@@ -102,7 +123,9 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
         fotoPerfil: ''
     });
 
-
+    const LINK_MERCADO_PAGO = 'https://mpago.la/TU_LINK_ARGENTINA';
+    const LINK_GUMROAD_USD = 'https://tuusuario.gumroad.com/l/group-trip-license';
+    const WHATSAPP_SOPORTE = '5492215340285';
 
     const [nombreNuevoViaje, setNombreNuevoViaje] = useState('');
     const [isEditandoPerfil, setIsEditandoPerfil] = useState(false);
@@ -118,20 +141,72 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
     const [mostrarSeguroEnPerfil, setMostrarSeguroEnPerfil] = useState(false);
 
 
+    const respaldoDocumento = obtenerRespaldoSeguro('viajando_respaldo_documento');
+    const srcDocumentoPreview = formData?.usuario?.asistencia?.documentoUrl || respaldoDocumento;
+
+    const respaldoComprobante = obtenerRespaldoSeguro('viajando_respaldo_comprobante');
+    const srcComprobantePreview = formData?.usuario?.asistencia?.comprobanteUrl || respaldoComprobante;
+    const [codigoLicencia, setCodigoLicencia] = useState('');
+    const [nombreNuevoGrupo, setNombreNuevoGrupo] = useState('');
+    const [estadoLicencia, setEstadoLicencia] = useState(null);
+    const [estadoGrupo, setEstadoGrupo] = useState(null);
+    const [cargandoLicencia, setCargandoLicencia] = useState(false);
+    const [creandoGrupo, setCreandoGrupo] = useState(false);
+    const [copiadoLink, setCopiadoLink] = useState(false);
+
+
+    const linkInvitacion = viajeId ? construirLinkViaje(viajeId) : '';
+
     useEffect(() => {
-        if (isOpen) {
-            setFormData({
-                ...defaultFormData,
-                ...(viajeState || {}),
-                monedaDestino: viajeState?.monedaDestino || defaultFormData.monedaDestino,
-                monedaOrigen: viajeState?.monedaOrigen || defaultFormData.monedaOrigen,
-                cotizacion: viajeState?.cotizacion ?? defaultFormData.cotizacion,
-                usuario: {
-                    ...defaultFormData.usuario,
-                    ...(viajeState?.usuario || {})
-                }
-            });
+        if (licenciaActiva?.codigo) {
+            setCodigoLicencia(licenciaActiva.codigo);
         }
+    }, [licenciaActiva?.codigo]);
+
+
+
+    useEffect(() => {
+        if (!isOpen) return;
+
+        const baseAsistencia = {
+            aseguradora: '',
+            numeroPoliza: '',
+            telefono24hs: '',
+            whatsapp: '',
+            comprobanteUrl: '',
+            documentoUrl: '',
+            contactoEmergenciaNombre: '',
+            contactoEmergenciaTelefono: ''
+        };
+
+
+        const usuarioOrigen = viajeState?.usuario;
+
+        setFormData({
+            nombreViaje: viajeState?.nombreViaje || t('Mi Viaje', 'My Trip'),
+            portadaViaje: viajeState?.portadaViaje || '',
+            monedaDestino: viajeState?.monedaDestino || defaultFormData.monedaDestino,
+            monedaOrigen: viajeState?.monedaOrigen || defaultFormData.monedaOrigen,
+            cotizacion: viajeState?.cotizacion ?? 1,
+            participantes: Array.isArray(viajeState?.participantes) ? viajeState.participantes : [],
+            usuario: usuarioOrigen
+                ? {
+                    ...usuarioOrigen,
+                    asistencia: {
+                        ...baseAsistencia,
+                        ...(usuarioOrigen.asistencia || {})
+                    }
+                }
+                : {
+                    id: null,
+                    nombre: '',
+                    apellido: '',
+                    apodo: '',
+                    fotoUrl: '',
+                    aliasCbu: '',
+                    asistencia: baseAsistencia
+                }
+        });
     }, [isOpen, viajeState]);
 
     if (!isOpen) return null;
@@ -164,7 +239,7 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
             }));
         } catch (error) {
             console.error("Error al subir la foto de perfil a Cloudinary:", error);
-            alert("No se pudo subir la foto de perfil. Probá de nuevo.");
+            alert(t('No se pudo subir la foto de perfil. Probá de nuevo.', 'Could not upload profile photo. Please try again.'));
         } finally {
             setSubiendoFoto(false);
             e.target.value = "";
@@ -181,7 +256,7 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
             setFormData(prev => ({ ...prev, portadaViaje: urlPortada }));
         } catch (error) {
             console.error("Error al subir la portada a Cloudinary:", error);
-            alert("No se pudo subir la imagen de portada. Probá de nuevo.");
+            alert(t('No se pudo subir la imagen de portada. Probá de nuevo.', 'Could not upload cover photo. Please try again.'));
         } finally {
             setSubiendoFoto(false);
             e.target.value = "";
@@ -198,7 +273,7 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
             setNuevoAmigo(prev => ({ ...prev, fotoPerfil: urlAmigo }));
         } catch (error) {
             console.error("Error al subir la foto del integrante a Cloudinary:", error);
-            alert("No se pudo subir la foto del integrante. Probá de nuevo.");
+            alert(t('No se pudo subir la foto del integrante. Probá de nuevo.', 'Could not upload member photo. Please try again.'));
         } finally {
             setSubiendoFoto(false);
             e.target.value = "";
@@ -208,7 +283,7 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
     const handleSumarAmigo = async (e) => {
         e.preventDefault();
         if (!nuevoAmigo.nombre.trim()) {
-            alert('Por lo menos ingresa el nombre del integrante');
+            alert(t('Por lo menos ingresa el nombre del integrante', 'Please enter at least the member\'s first name'));
             return;
         }
 
@@ -335,7 +410,10 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
             onClose();
         } catch (error) {
             console.error("Error crítico al guardar la configuración:", error);
-            alert("Ocurrió un error al guardar los cambios. Revisa los datos e intenta nuevamente.");
+            alert(t(
+                'Ocurrió un error al guardar los cambios. Revisa los datos e intenta nuevamente.',
+                'An error occurred while saving changes. Check your details and try again.'
+            ));
         }
     };
 
@@ -374,7 +452,7 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
             }));
         } catch (error) {
             console.error("Error al subir el comprobante:", error);
-            alert("No se pudo subir la foto del comprobante. Probá de nuevo.");
+            alert(t('No se pudo subir la foto del comprobante. Probá de nuevo.', 'Could not upload receipt photo. Please try again.'));
         } finally {
             setSubiendoFoto(false);
             e.target.value = "";
@@ -401,7 +479,7 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
             }));
         } catch (error) {
             console.error("Error al subir la foto del pasaporte/DNI:", error);
-            alert("No se pudo subir la foto del documento. Probá de nuevo.");
+            alert(t('No se pudo subir la foto del documento. Probá de nuevo.', 'Could not upload ID photo. Please try again.'));
         } finally {
             setSubiendoFoto(false);
             e.target.value = "";
@@ -436,19 +514,79 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
         }));
     };
 
-    const obtenerRespaldoSeguro = (clave) => {
+
+
+
+
+    const handleActivarLicencia = async (e) => {
+        e.preventDefault();
+        const codigoLimpio = codigoLicencia.trim().toUpperCase();
+        if (!codigoLimpio) {
+            setEstadoLicencia({
+                ok: false,
+                mensaje: t('Ingresá un código de licencia.', 'Enter a license key.')
+            });
+            return;
+        }
+
+        setCargandoLicencia(true);
+        setEstadoLicencia(null);
+        const res = await activarLicencia(codigoLimpio);
+        setEstadoLicencia(res);
+        setCargandoLicencia(false);
+    };
+
+    const handleCrearGrupo = async (e) => {
+        e.preventDefault();
+        const nombreLimpio = nombreNuevoGrupo.trim() || formData?.nombreViaje?.trim() || 'Viaje Grupal';
+
+        setCreandoGrupo(true);
+        setEstadoGrupo(null);
+        const res = await crearViajeGrupal(nombreLimpio);
+        if (res?.ok) {
+            setNombreNuevoGrupo('');
+            setEstadoGrupo({
+                ok: true,
+                mensaje: t(
+                    '¡Viaje grupal creado! Ya podés copiar el link o compartirlo por WhatsApp.',
+                    'Group trip created! You can now copy the link or share it on WhatsApp.'
+                )
+            });
+        } else {
+            setEstadoGrupo({
+                ok: false,
+                mensaje: res?.mensaje || t('No se pudo crear el viaje grupal.', 'Could not create the group trip.')
+            });
+        }
+        setCreandoGrupo(false);
+    };
+
+    const handleCopiarLink = async () => {
+        if (!linkInvitacion) return;
         try {
-            return localStorage.getItem(clave) || '';
+            await navigator.clipboard.writeText(linkInvitacion);
+            setCopiadoLink(true);
+            setTimeout(() => setCopiadoLink(false), 2000);
         } catch {
-            return '';
+            setEstadoGrupo({
+                ok: false,
+                mensaje: t(
+                    'No se pudo copiar el link. Seleccioná y copiá el enlace manualmente.',
+                    'Could not copy the link. Please select and copy it manually.'
+                )
+            });
         }
     };
 
-    const respaldoDocumento = obtenerRespaldoSeguro('viajando_respaldo_documento');
-    const srcDocumentoPreview = formData?.usuario?.asistencia?.documentoUrl || respaldoDocumento;
-
-    const respaldoComprobante = obtenerRespaldoSeguro('viajando_respaldo_comprobante');
-    const srcComprobantePreview = formData?.usuario?.asistencia?.comprobanteUrl || respaldoComprobante;
+    const handleCompartirWhatsApp = () => {
+        if (!linkInvitacion) return;
+        const titulo = formData?.nombreViaje || viajeState?.nombreViaje || 'Viaje Grupal';
+        const texto = t(
+            `Sumate al viaje "${titulo}" en Viajando Siempre: ${linkInvitacion}`,
+            `Join the trip "${titulo}" on Viajando Siempre: ${linkInvitacion}`
+        );
+        window.open(`https://wa.me/?text=${encodeURIComponent(texto)}`, '_blank', 'noopener,noreferrer');
+    };
 
     return (
         <div className="fixed inset-0 z-[99999] flex items-end sm:items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md transition-opacity">
@@ -469,17 +607,38 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
                             <Compass className="w-5 h-5" />
                         </div>
                         <div>
-                            <h2 className="text-sm font-black text-white tracking-wide">Configuración del Viaje</h2>
-                            <p className="text-[11px] text-zinc-400">Personaliza tu grupo y tu identidad</p>
+                            <h2 className="text-sm font-black text-white tracking-wide"> {t('Configuración del Viaje', 'Trip Settings')} </h2>
+                            <p className="text-[11px] text-zinc-400"> {t('Personaliza tu grupo y tu identidad', 'Customize your group and profile')} </p>
                         </div>
                     </div>
-                    <button
-                        onClick={onClose}
-                        className="p-2 rounded-full text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors cursor-pointer"
-                        type="button"
-                    >
-                        <X className="w-5 h-5" />
-                    </button>
+                    <div className="flex items-center gap-2">
+                        <div className="flex items-center bg-zinc-950 border border-zinc-800 rounded-xl p-0.5 text-[10px] font-bold">
+                            <button
+                                type="button"
+                                onClick={() => cambiarIdioma('es')}
+                                className={`px-2 py-1 rounded-lg transition-colors cursor-pointer ${!esIngles ? 'bg-amber-500 text-zinc-950' : 'text-zinc-400 hover:text-white'
+                                    }`}
+                            >
+                                ES
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => cambiarIdioma('en')}
+                                className={`px-2 py-1 rounded-lg transition-colors cursor-pointer ${esIngles ? 'bg-emerald-500 text-zinc-950' : 'text-zinc-400 hover:text-white'
+                                    }`}
+                            >
+                                EN
+                            </button>
+                        </div>
+
+                        <button
+                            onClick={onClose}
+                            className="p-2 rounded-full text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors cursor-pointer"
+                            type="button"
+                        >
+                            <X className="w-5 h-5" />
+                        </button>
+                    </div>
                 </div>
 
                 {/* Contenido con Scroll Custom */}
@@ -493,20 +652,20 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
                             <div className="flex items-center gap-2 pb-3 border-b border-zinc-800/60">
                                 <MapPin className="w-4 h-4 text-amber-500" />
                                 <h3 className="text-xs font-extrabold text-amber-400 uppercase tracking-widest">
-                                    1. Configuración del Viaje
+                                    {t('1. Configuración del Viaje', '1. Trip Details')}
                                 </h3>
                             </div>
 
                             <div className="space-y-1.5">
                                 <label className="text-[11px] font-bold text-zinc-300 uppercase tracking-wider">
-                                    Nombre del Viaje o Grupo
+                                    {t('Nombre del Viaje o Grupo', 'Trip or Group Name')}
                                 </label>
                                 <input
                                     type="text"
                                     name="nombreViaje"
                                     value={formData?.nombreViaje || ''}
                                     onChange={handleChange}
-                                    placeholder="Ej: Mendoza 2026..."
+                                    placeholder={t('Ej: Mendoza 2026...', 'E.g., Mendoza 2026...')}
                                     className="w-full px-4 py-3 bg-zinc-900 border border-zinc-800 rounded-xl text-white text-sm font-medium focus:outline-none focus:border-amber-500 transition-all"
                                     required
                                 />
@@ -514,7 +673,7 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
 
                             <div className="space-y-1.5">
                                 <label className="text-[11px] font-bold text-zinc-300 uppercase tracking-wider">
-                                    Foto de Portada del Viaje
+                                    {t('Foto de Portada del Viaje', 'Trip Cover Photo')}
                                 </label>
                                 <div
                                     onClick={() => fileInputPortadaRef.current?.click()}
@@ -527,7 +686,7 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
                                 >
                                     <div className="absolute inset-0 bg-black/50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity backdrop-blur-[2px]">
                                         <span className="text-xs font-bold text-white flex items-center gap-2 bg-zinc-900/90 px-4 py-2 rounded-full border border-zinc-700 shadow-lg">
-                                            <Camera className="w-4 h-4 text-amber-400" /> Cambiar portada
+                                            <Camera className="w-4 h-4 text-amber-400" /> {t('Cambiar portada', 'Change cover')}
                                         </span>
                                     </div>
                                     {!formData?.portadaViaje && (
@@ -535,7 +694,7 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
                                             <div className="p-3 rounded-full bg-zinc-900 border border-zinc-800 text-amber-400">
                                                 <Camera className="w-5 h-5" />
                                             </div>
-                                            <span className="text-xs font-semibold text-zinc-400">Toca para subir foto de portada</span>
+                                            <span className="text-xs font-semibold text-zinc-400"> {t('Toca para subir foto de portada', 'Tap to upload cover photo')} </span>
                                         </div>
                                     )}
                                 </div>
@@ -545,6 +704,7 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
                                 monedaDestino={formData?.monedaDestino || 'ARS'}
                                 monedaOrigen={formData?.monedaOrigen || 'USD'}
                                 cotizacion={formData?.cotizacion ?? 1}
+                                idioma={idioma}
                                 onChange={({ monedaDestino, monedaOrigen, cotizacion }) =>
                                     setFormData((prev) => ({
                                         ...prev,
@@ -562,7 +722,7 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
                                 <div className="flex items-center gap-2">
                                     <User className="w-4 h-4 text-emerald-500" />
                                     <h3 className="text-xs font-extrabold text-emerald-400 uppercase tracking-widest">
-                                        2. Tu Identidad en el Grupo
+                                        {t('2. Tu Identidad en el Grupo', '2. Your Group Profile')}
                                     </h3>
                                 </div>
 
@@ -572,7 +732,7 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
                                         onClick={() => setIsEditandoPerfil(true)}
                                         className="px-3 py-1 bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-emerald-400 text-[11px] font-bold rounded-xl transition-all cursor-pointer"
                                     >
-                                        ✏️ Editar Perfil
+                                        {t('✏️ Editar Perfil', '✏️ Edit Profile')}
                                     </button>
                                 ) : (
                                     <button
@@ -580,7 +740,7 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
                                         onClick={() => setIsEditandoPerfil(false)}
                                         className="px-3 py-1 bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-400 text-[11px] font-bold rounded-xl transition-all cursor-pointer"
                                     >
-                                        Cancelar
+                                        {t('Cancelar', 'Cancel')}
                                     </button>
                                 )}
                             </div>
@@ -598,11 +758,13 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
                                         </div>
                                         <div>
                                             <p className="text-xs font-bold text-white">
-                                                {formData?.usuario?.nombre ? `${formData.usuario.nombre} ${formData.usuario.apellido || ''}` : 'Sin configurar'}
+                                                {formData?.usuario?.nombre ? `${formData.usuario.nombre} ${formData.usuario.apellido || ''}`
+                                                    : t('Sin configurar', 'Not set up')}
                                                 {formData?.usuario?.apodo ? <span className="text-emerald-400 ml-1">({formData.usuario.apodo})</span> : ''}
                                             </p>
                                             <p className="text-[11px] text-zinc-400">
-                                                {formData?.usuario?.nombre ? 'Perfil activo y guardado' : 'Toca "Editar Perfil" para registrar tus datos'}
+                                                {formData?.usuario?.nombre ? t('Perfil activo y guardado', 'Active and saved profile')
+                                                    : t('Toca "Editar Perfil" para registrar tus datos', 'Tap "Edit Profile" to add your details')}
                                             </p>
                                             {(formData?.usuario?.alias || formData?.usuario?.descripcion) && (
                                                 <p className="text-[11px] text-emerald-300/90 mt-0.5">
@@ -628,31 +790,31 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
                                             </div>
                                         </div>
                                         <div className="flex-1 space-y-0.5">
-                                            <label className="text-xs font-bold text-zinc-200">Foto de perfil</label>
-                                            <p className="text-[11px] text-zinc-400">Toca tu avatar para cambiar la foto</p>
+                                            <label className="text-xs font-bold text-zinc-200">{t('Foto de perfil', 'Profile photo')}</label>
+                                            <p className="text-[11px] text-zinc-400">{t('Toca tu avatar para cambiar la foto', 'Tap your avatar to change photo')}</p>
                                         </div>
                                     </div>
 
                                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                         <div className="space-y-1.5">
-                                            <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Nombre</label>
+                                            <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">{t('Nombre', 'First name')}</label>
                                             <input
                                                 type="text"
                                                 name="nombre"
                                                 value={formData?.usuario?.nombre || ''}
                                                 onChange={handleChange}
-                                                placeholder="Tu nombre"
+                                                placeholder={t('Tu nombre', 'Your first name')}
                                                 className="w-full px-3.5 py-3 bg-zinc-900 border border-zinc-800 rounded-xl text-white text-xs font-medium focus:outline-none focus:border-emerald-500"
                                             />
                                         </div>
                                         <div className="space-y-1.5">
-                                            <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Apellido</label>
+                                            <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">{t('Apellido', 'Last name')}</label>
                                             <input
                                                 type="text"
                                                 name="apellido"
                                                 value={formData?.usuario?.apellido || ''}
                                                 onChange={handleChange}
-                                                placeholder="Tu apellido"
+                                                placeholder={t('Tu apellido', 'Your last name')}
                                                 className="w-full px-3.5 py-3 bg-zinc-900 border border-zinc-800 rounded-xl text-white text-xs font-medium focus:outline-none focus:border-emerald-500"
                                             />
                                         </div>
@@ -660,37 +822,37 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
 
                                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                         <div className="space-y-1.5">
-                                            <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Apodo (Cómo te llaman)</label>
+                                            <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">{t('Apodo (Cómo te llaman)', 'Nickname')}</label>
                                             <input
                                                 type="text"
                                                 name="apodo"
                                                 value={formData?.usuario?.apodo || ''}
                                                 onChange={handleChange}
-                                                placeholder="Ej: Charly, Tano..."
+                                                placeholder={t('Ej: Charly, Tano...', 'E.g., Alex, Sam...')}
                                                 className="w-full px-3.5 py-3 bg-zinc-900 border border-zinc-800 rounded-xl text-white text-xs font-medium focus:outline-none focus:border-emerald-500"
                                             />
                                         </div>
                                         <div className="space-y-1.5">
-                                            <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Dato de cobro</label>
+                                            <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">{t('Dato de cobro', 'Payment handle')}</label>
                                             <input
                                                 type="text"
                                                 name="alias"
                                                 value={formData?.usuario?.alias || ''}
                                                 onChange={handleChange}
-                                                placeholder="Alias, @usuario, cel, email o IBAN"
+                                                placeholder={t('Alias, @usuario, cel, email o IBAN', 'Alias, @handle, phone, email or IBAN')}
                                                 className="w-full px-3.5 py-3 bg-zinc-900 border border-zinc-800 rounded-xl text-white text-xs font-medium focus:outline-none focus:border-emerald-500"
                                             />
                                         </div>
                                     </div>
 
                                     <div className="space-y-1.5">
-                                        <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Descripción / Banco o Billetera</label>
+                                        <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">{t('Descripción / Banco o Billetera', 'Bank or Wallet')}</label>
                                         <input
                                             type="text"
                                             name="descripcion"
                                             value={formData?.usuario?.descripcion || ''}
                                             onChange={handleChange}
-                                            placeholder="Ej: Banco Provincia, Mercado Pago, Venmo, Zelle..."
+                                            placeholder={t('Ej: Banco Provincia, Mercado Pago, Venmo, Zelle...', 'E.g., Venmo, Zelle, Wise, bank...')}
                                             className="w-full px-3.5 py-3 bg-zinc-900 border border-zinc-800 rounded-xl text-white text-xs font-medium focus:outline-none focus:border-emerald-500"
                                         />
                                     </div>
@@ -700,7 +862,7 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
                                         onClick={() => setIsEditandoPerfil(false)}
                                         className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-zinc-950 font-black text-xs uppercase tracking-wider rounded-xl transition-all cursor-pointer"
                                     >
-                                        ✓ Guardar Perfil
+                                        {t('✓ Guardar Perfil', '✓ Save Profile')}
                                     </button>
                                 </div>
 
@@ -713,16 +875,16 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
                                 >
                                     <div>
                                         <p className="text-xs font-bold text-amber-400">
-                                            Asistencia médica, contacto y pasaporte
+                                            {t('Asistencia médica, contacto y pasaporte', 'Travel insurance, emergency contact & ID')}
                                         </p>
                                         <p className="text-[11px] text-zinc-400">
                                             {formData?.usuario?.asistencia?.aseguradora || formData?.usuario?.asistencia?.numeroPoliza
-                                                ? `${formData.usuario.asistencia.aseguradora || 'Seguro'} · ${formData.usuario.asistencia.numeroPoliza || 'Sin póliza'}`
-                                                : 'Respaldo personal — Solo visible para vos'}
+                                                ? `${formData.usuario.asistencia.aseguradora || t('Seguro', 'Insurance')} · ${formData.usuario.asistencia.numeroPoliza || t('Sin póliza', 'No policy')}`
+                                                : t('Respaldo personal — Solo visible para vos', 'Personal backup — Only visible to you')}
                                         </p>
                                     </div>
                                     <span className="text-[11px] font-bold text-zinc-300">
-                                        {mostrarSeguroEnPerfil ? 'Ocultar' : 'Configurar'}
+                                        {mostrarSeguroEnPerfil ? t('Ocultar', 'Hide') : t('Configurar', 'Set up')}
                                     </span>
                                 </button>
 
@@ -731,21 +893,21 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
                                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                                             <div className="space-y-1">
                                                 <label className="block text-[10px] font-bold text-zinc-400 uppercase tracking-wider">
-                                                    Aseguradora
+                                                    {t('Aseguradora', 'Insurer')}
                                                 </label>
                                                 <input
                                                     type="text"
                                                     name="aseguradora"
                                                     value={formData?.usuario?.asistencia?.aseguradora || ''}
                                                     onChange={handleAsistenciaChange}
-                                                    placeholder="Ej: Assist Card"
+                                                    placeholder={t('Ej: Assist Card', 'E.g., Travel Guard')}
                                                     className="w-full px-3 py-2.5 bg-zinc-950 border border-zinc-800 rounded-xl text-white text-xs font-medium focus:outline-none focus:border-amber-500"
                                                 />
                                             </div>
 
                                             <div className="space-y-1">
                                                 <label className="block text-[10px] font-bold text-zinc-400 uppercase tracking-wider">
-                                                    Nro. de póliza / voucher
+                                                    {t('Nro. de póliza / voucher', 'Policy / voucher #')}
                                                 </label>
                                                 <input
                                                     type="text"
@@ -761,28 +923,28 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
                                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                                             <div className="space-y-1">
                                                 <label className="block text-[10px] font-bold text-zinc-400 uppercase tracking-wider">
-                                                    Teléfono central 24 hs
+                                                    {t('Teléfono central 24 hs', '24/7 hotline')}
                                                 </label>
                                                 <input
                                                     type="tel"
                                                     name="telefono24hs"
                                                     value={formData?.usuario?.asistencia?.telefono24hs || ''}
                                                     onChange={handleAsistenciaChange}
-                                                    placeholder="Ej: +54 11 5555-5555"
+                                                    placeholder={t('Ej: 123456789', 'E.g., 123456789')}
                                                     className="w-full px-3 py-2.5 bg-zinc-950 border border-zinc-800 rounded-xl text-white text-xs font-medium focus:outline-none focus:border-amber-500"
                                                 />
                                             </div>
 
                                             <div className="space-y-1">
                                                 <label className="block text-[10px] font-bold text-zinc-400 uppercase tracking-wider">
-                                                    WhatsApp asistencia
+                                                    {t('WhatsApp asistencia', 'Assistance WhatsApp')}
                                                 </label>
                                                 <input
                                                     type="tel"
                                                     name="whatsapp"
                                                     value={formData?.usuario?.asistencia?.whatsapp || ''}
                                                     onChange={handleAsistenciaChange}
-                                                    placeholder="Con cód. país, ej: 5491155555555"
+                                                    placeholder={t('Con cód. país, ej: 5491155555555', 'With country code, e.g., 15551234567')}
                                                     className="w-full px-3 py-2.5 bg-zinc-950 border border-zinc-800 rounded-xl text-white text-xs font-medium focus:outline-none focus:border-amber-500"
                                                 />
                                             </div>
@@ -791,14 +953,14 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
                                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                                             <div className="space-y-1 min-w-0">
                                                 <label className="block text-[10px] font-bold text-zinc-400 uppercase tracking-normal whitespace-nowrap truncate">
-                                                    Contacto Familiar de Emergencia
+                                                    {t('Contacto Familiar de Emergencia', 'Emergency Contact')}
                                                 </label>
                                                 <input
                                                     type="text"
                                                     name="contactoEmergenciaNombre"
                                                     value={formData?.usuario?.asistencia?.contactoEmergenciaNombre || ''}
                                                     onChange={handleAsistenciaChange}
-                                                    placeholder="Nombre del familiar"
+                                                    placeholder={t('Nombre del familiar', 'Emergency contact name')}
                                                     className="w-full px-3 py-2.5 bg-zinc-950 border border-zinc-800 rounded-xl text-white text-xs font-medium focus:outline-none focus:border-emerald-500"
                                                 />
                                             </div>
@@ -814,8 +976,8 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
                                             className="px-3 py-2 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 text-amber-300 text-xs font-bold rounded-xl transition-colors cursor-pointer"
                                         >
                                             {formData?.usuario?.asistencia?.comprobanteUrl
-                                                ? 'Cambiar comprobante'
-                                                : 'Subir foto comprobante'}
+                                                ? t('Cambiar comprobante', 'Change receipt')
+                                                : t('Subir foto comprobante', 'Upload receipt photo')}
                                         </button>
 
                                         {srcComprobantePreview && (
@@ -825,7 +987,7 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
                                                 onClick={handleQuitarComprobante}
                                                 className="px-3 py-2 bg-red-950/40 hover:bg-red-900/50 disabled:opacity-50 border border-red-500/30 text-red-300 text-xs font-bold rounded-xl transition-colors cursor-pointer"
                                             >
-                                                Quitar comprobante
+                                                {t('Quitar comprobante', 'Remove receipt')}
                                             </button>
                                         )}
                                     </div>
@@ -844,10 +1006,10 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
                                             />
                                             <div className="min-w-0 flex-1">
                                                 <p className="text-[11px] font-bold text-amber-300 truncate">
-                                                    ✓ Comprobante listo
+                                                    {t('✓ Comprobante listo', '✓ Receipt ready')}
                                                 </p>
                                                 <p className="text-[10px] text-zinc-400 truncate">
-                                                    Guardado con respaldo local
+                                                    {t('Guardado con respaldo local', 'Saved with local backup')}
                                                 </p>
                                             </div>
                                         </div>
@@ -861,8 +1023,8 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
                                             className="px-3 py-2 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 text-emerald-300 text-xs font-bold rounded-xl transition-colors cursor-pointer"
                                         >
                                             {formData?.usuario?.asistencia?.documentoUrl
-                                                ? 'Cambiar pasaporte/DNI'
-                                                : 'Subir foto pasaporte/DNI'}
+                                                ? t('Cambiar pasaporte/DNI', 'Change passport/ID')
+                                                : t('Subir foto pasaporte/DNI', 'Upload passport/ID photo')}
                                         </button>
 
                                         {srcDocumentoPreview && (
@@ -872,7 +1034,7 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
                                                 onClick={handleQuitarDocumento}
                                                 className="px-3 py-2 bg-red-950/40 hover:bg-red-900/50 disabled:opacity-50 border border-red-500/30 text-red-300 text-xs font-bold rounded-xl transition-colors cursor-pointer"
                                             >
-                                                Quitar pasaporte/DNI
+                                                {t('Quitar pasaporte/DNI', 'Remove passport/ID')}
                                             </button>
                                         )}
                                     </div>
@@ -891,10 +1053,10 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
                                             />
                                             <div className="min-w-0 flex-1">
                                                 <p className="text-[11px] font-bold text-emerald-300 truncate">
-                                                    ✓ Pasaporte / DNI listo
+                                                    {t('✓ Pasaporte / DNI listo', '✓ Passport / ID ready')}
                                                 </p>
                                                 <p className="text-[10px] text-zinc-400 truncate">
-                                                    Guardado con respaldo local
+                                                    {t('Guardado con respaldo local', 'Saved with local backup')}
                                                 </p>
                                             </div>
                                         </div>
@@ -910,17 +1072,238 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
                                 disabled={subiendoFoto}
                                 className="w-full py-4 bg-gradient-to-r from-emerald-500 to-emerald-400 hover:from-emerald-400 hover:to-emerald-300 text-zinc-950 font-black text-xs uppercase tracking-widest rounded-2xl shadow-lg shadow-emerald-500/20 transition-all flex items-center justify-center gap-2 active:scale-[0.98] cursor-pointer"
                             >
-                                <Check className="w-4 h-4 stroke-[3]" /> Guardar Cambios y Continuar
+                                <Check className="w-4 h-4 stroke-[3]" /> {t('Guardar Cambios y Continuar', 'Save Changes & Continue')}
                             </button>
                         </div>
                     </form>
+                    {/* BLOQUE LICENCIA, CREAR GRUPO Y WHATSAPP */}
+                    <div className="bg-zinc-950/50 border border-zinc-800/70 rounded-2xl p-4 sm:p-5 space-y-4">
+                        <div className="flex items-start justify-between gap-3">
+                            <div>
+                                <h3 className="text-xs font-extrabold text-amber-400 uppercase tracking-widest">
+                                    {modoSolo ? t('Modo Personal (Local)', 'Personal Mode (Local)') : t('Viaje Grupal Activo', 'Active Group Trip')}
+                                </h3>
+                                <p className="text-xs text-zinc-400 mt-0.5">
+                                    {modoSolo
+                                        ? t('Tus datos están en este dispositivo. Activá tu licencia para crear un grupo.', 'Your data stays on this device. Activate a license to create a group.')
+                                        : `${t('Código de viaje', 'Trip code')}: ${viajeId}`}
+                                </p>
+                            </div>
+
+                            {!modoSolo && (
+                                <button
+                                    type="button"
+                                    onClick={salirDelViajeGrupal}
+                                    className="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold shrink-0 cursor-pointer"
+                                >
+                                    {t('Modo personal', 'Personal mode')}
+                                </button>
+                            )}
+
+                            {modoSolo && gruposRecientes.length > 0 && (
+                                <div className="pt-2 border-t border-zinc-800/80 space-y-2">
+                                    <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                                        {t('Tus viajes grupales recientes', 'Recent Group Trips')}
+                                    </p>
+                                    <div className="space-y-1.5">
+                                        {gruposRecientes.map((grupo) => (
+                                            <div
+                                                key={grupo.id}
+                                                className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800"
+                                            >
+                                                <div className="min-w-0">
+                                                    <p className="text-xs font-semibold text-zinc-100 truncate">
+                                                        {grupo.nombre}
+                                                    </p>
+                                                    <p className="text-[10px] text-zinc-500 truncate">
+                                                        ID: {grupo.id}
+                                                    </p>
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => conectarAViajeGrupal(grupo.id)}
+                                                    className="shrink-0 px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-xs font-semibold cursor-pointer"
+                                                >
+                                                    {t('Volver a entrar', 'Rejoin')}
+                                                </button>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+
+                        {!modoSolo && linkInvitacion && (
+                            <div className="bg-zinc-900/90 border border-zinc-800 rounded-xl p-3 space-y-2.5">
+                                <label className="block text-[11px] font-bold text-zinc-400 uppercase tracking-wider">
+                                    {t('Invitar integrantes al grupo', 'Invite members to the group')}
+                                </label>
+                                <input
+                                    type="text"
+                                    readOnly
+                                    value={linkInvitacion}
+                                    onFocus={(e) => e.target.select()}
+                                    className="w-full px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-xl text-xs text-zinc-200"
+                                />
+                                <div className="flex flex-wrap gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={handleCopiarLink}
+                                        className="px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white text-xs font-semibold cursor-pointer"
+                                    >
+                                        {copiadoLink ? t('Link copiado', 'Link copied') : t('Copiar link', 'Copy link')}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={handleCompartirWhatsApp}
+                                        className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer"
+                                    >
+                                        {t('Compartir por WhatsApp', 'Share on WhatsApp')}
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+
+                        <div className="border-t border-zinc-800/80 pt-3 space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                                <label
+                                    htmlFor="codigo-licencia-input"
+                                    className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider"
+                                >
+                                    {t('Licencia de dispositivo:', 'Device license:')}
+                                </label>
+                            </div>
+
+                            {!licenciaActiva?.codigo && (
+                                <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                    {/* Opción 1: Argentina (ARS) - Flujo con WhatsApp */}
+                                    <div className={`p-3 bg-zinc-900/80 border border-zinc-800 rounded-xl flex flex-col justify-between gap-2.5 ${esIngles ? 'order-2' : 'order-1'}`}>
+                                        <div className="space-y-1">
+                                            <p className="text-[11px] font-bold text-amber-400 uppercase tracking-wider">
+                                                t('Argentina (ARS)', 'Argentina (ARS)')
+                                            </p>
+                                            <p className="text-[11px] text-zinc-300 leading-snug">
+                                                {t(
+                                                    <>1. Aboná con Mercado Pago.<br />2. Enviá el comprobante por WhatsApp para recibir tu código.</>,
+                                                    <>1. Pay with Mercado Pago (ARS).<br />2. Send receipt on WhatsApp to get your license code.</>
+                                                )}
+                                            </p>
+                                        </div>
+                                        <div className="flex flex-col gap-1.5">
+                                            <a
+                                                href={LINK_MERCADO_PAGO}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="w-full text-center px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-bold transition-colors"
+                                            >
+                                                {t('1. Pagar con Mercado Pago', '1. Pay with Mercado Pago')}
+                                            </a>
+                                            <a
+                                                href={`https://wa.me/${WHATSAPP_SOPORTE}?text=${encodeURIComponent(
+                                                    t(
+                                                        'Hola! Ya aboné la licencia para Viajando Siempre en Mercado Pago y te paso el comprobante para recibir mi código.',
+                                                        'Hi! I already paid for the Viajando Siempre license via Mercado Pago and I am sending my receipt to get my code.'
+                                                    )
+                                                )}`}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="w-full text-center px-3 py-1.5 rounded-xl border border-zinc-700 hover:border-emerald-500/50 text-emerald-300 text-[11px] font-semibold transition-colors"
+                                            >
+                                                {t('2. Enviar comprobante por WhatsApp', '2. Send Receipt via WhatsApp')}
+                                            </a>
+                                        </div>
+                                    </div>
+
+                                    {/* Opción 2: Internacional (USD) - Automático con Gumroad */}
+                                    <div className={`p-3 bg-zinc-900/80 border border-zinc-800 rounded-xl flex flex-col justify-between gap-2.5 ${esIngles ? 'order-1' : 'order-2'}`}>
+                                        <div className="space-y-1">
+                                            <p className="text-[11px] font-bold text-emerald-400 uppercase tracking-wider">
+                                                International (USD)
+                                            </p>
+                                            <p className="text-[11px] text-zinc-300 leading-snug">
+                                                {t(
+                                                    'Pagá con tarjeta, Apple Pay o PayPal. Recibís tu licencia al instante.',
+                                                    'Pay with Card, Apple Pay or PayPal. Your license key is generated and sent automatically right after checkout.'
+                                                )}
+                                            </p>
+                                        </div>
+                                        <a
+                                            href={LINK_GUMROAD_USD}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="w-full text-center px-3 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-bold transition-colors"
+                                        >
+                                            {t('Comprar licencia ($5.99 USD) · Código al instante', 'Buy License ($5.99 USD) · Instant Key')}
+                                        </a>
+                                    </div>
+                                </div>
+                            )}
+
+                            <form onSubmit={handleActivarLicencia} className="flex gap-2">
+                                <input
+                                    id="codigo-licencia-input"
+                                    type="text"
+                                    value={codigoLicencia}
+                                    onChange={(e) => setCodigoLicencia(e.target.value.toUpperCase())}
+                                    placeholder={t('Ej: VIAJE-2026-ABC', 'E.g., TRIP-2026-ABC')}
+                                    className="flex-1 px-3 py-2 bg-zinc-900 border border-zinc-800 rounded-xl text-xs text-white uppercase placeholder:text-zinc-500 focus:outline-none focus:border-amber-400"
+                                />
+                                <button
+                                    type="submit"
+                                    disabled={cargandoLicencia}
+                                    className="px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+                                >
+                                    {cargandoLicencia ? t('Validando...', 'Validating...') : t('Activar', 'Activate')}
+                                </button>
+                            </form>
+
+                            {estadoLicencia && (
+                                <p className={`text-xs ${estadoLicencia.ok ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                    {estadoLicencia.mensaje}
+                                </p>
+                            )}
+                        </div>
+
+                        <div className="border-t border-zinc-800/80 pt-3 space-y-2">
+                            <label
+                                htmlFor="nombre-nuevo-grupo-input"
+                                className="block text-[11px] font-bold text-zinc-400 uppercase tracking-wider"
+                            >
+                                {t('Crear nuevo viaje grupal', 'Create New Group Trip')}
+                            </label>
+
+                            <form onSubmit={handleCrearGrupo} className="flex gap-2">
+                                <input
+                                    id="nombre-nuevo-grupo-input"
+                                    type="text"
+                                    value={nombreNuevoGrupo}
+                                    onChange={(e) => setNombreNuevoGrupo(e.target.value)}
+                                    placeholder={t('Nombre del viaje grupal', 'Group trip name')}
+                                    className="flex-1 px-3 py-2 bg-zinc-900 border border-zinc-800 rounded-xl text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-amber-400"
+                                />
+                                <button
+                                    type="submit"
+                                    disabled={creandoGrupo}
+                                    className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-zinc-950 text-xs font-bold cursor-pointer"
+                                >
+                                    {creandoGrupo ? t('Creando...', 'Creating...') : t('Crear grupo', 'Create Group')}
+                                </button>
+                            </form>
+
+                            {estadoGrupo && (
+                                <p className={`text-xs ${estadoGrupo.ok ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                    {estadoGrupo.mensaje}
+                                </p>
+                            )}
+                        </div>
+                    </div>
 
                     {/* SECCIÓN 3: INTEGRANTES DEL GRUPO */}
                     <div className="bg-zinc-950/50 border border-zinc-800/70 rounded-2xl p-4 sm:p-5 space-y-4">
                         <div className="flex items-center gap-2 pb-3 border-b border-zinc-800/60">
                             <Users className="w-4 h-4 text-amber-500" />
                             <h3 className="text-xs font-extrabold text-amber-400 uppercase tracking-widest">
-                                3. Integrantes del Viaje ({participantes.length})
+                                {t('3. Integrantes del Viaje', '3. Group Members')} ({participantes.length})
                             </h3>
                         </div>
 
@@ -932,7 +1315,7 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
                                     style={{
                                         backgroundImage: nuevoAmigo.fotoPerfil ? `url("${nuevoAmigo.fotoPerfil}")` : undefined
                                     }}
-                                    title="Subir foto del integrante"
+                                    title={t('Subir foto del integrante', 'Upload member photo')}
                                 >
                                     {!nuevoAmigo.fotoPerfil && <Camera className="w-4 h-4 text-zinc-400" />}
                                     <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
@@ -945,14 +1328,14 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
                                         type="text"
                                         value={nuevoAmigo.nombre}
                                         onChange={(e) => setNuevoAmigo(prev => ({ ...prev, nombre: e.target.value }))}
-                                        placeholder="Nombre *"
+                                        placeholder={t('Nombre *', 'First name *')}
                                         className="w-full px-3 py-2 bg-zinc-900 border border-zinc-800 rounded-xl text-white text-xs font-medium focus:outline-none focus:border-amber-500"
                                     />
                                     <input
                                         type="text"
                                         value={nuevoAmigo.apellido}
                                         onChange={(e) => setNuevoAmigo(prev => ({ ...prev, apellido: e.target.value }))}
-                                        placeholder="Apellido"
+                                        placeholder={t('Apellido', 'Last name')}
                                         className="w-full px-3 py-2 bg-zinc-900 border border-zinc-800 rounded-xl text-white text-xs font-medium focus:outline-none focus:border-amber-500"
                                     />
                                 </div>
@@ -964,7 +1347,7 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
                                         type="text"
                                         value={nuevoAmigo.apodo || ''}
                                         onChange={(e) => setNuevoAmigo(prev => ({ ...prev, apodo: e.target.value }))}
-                                        placeholder="Apodo (Ej: Tano, Colo...)"
+                                        placeholder={t('Apodo (Ej: Tano, Colo...)', 'Nickname (E.g., Sam, Alex...)')}
                                         className="w-full px-3 py-2 bg-zinc-900 border border-zinc-800 rounded-xl text-white text-xs font-medium focus:outline-none focus:border-amber-500"
                                     />
 
@@ -972,7 +1355,7 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
                                         type="text"
                                         value={nuevoAmigo.alias || ''}
                                         onChange={(e) => setNuevoAmigo(prev => ({ ...prev, alias: e.target.value }))}
-                                        placeholder="Dato de cobro (@usuario, alias, cel...)"
+                                        placeholder={t('Dato de cobro (@usuario, alias, cel...)', 'Payment handle (@handle, alias, phone...)')}
                                         className="w-full px-3 py-2 bg-zinc-900 border border-zinc-800 rounded-xl text-white text-xs font-medium focus:outline-none focus:border-amber-500"
                                     />
                                 </div>
@@ -981,7 +1364,7 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
                                     type="text"
                                     value={nuevoAmigo.descripcion || ''}
                                     onChange={(e) => setNuevoAmigo(prev => ({ ...prev, descripcion: e.target.value }))}
-                                    placeholder="Descripción (Ej: Banco Provincia, MP, Venmo...)"
+                                    placeholder={t('Descripción (Ej: Banco Provincia, MP, Venmo...)', 'Note (E.g., Venmo, Zelle, bank...)')}
                                     className="w-full px-3 py-2 bg-zinc-900 border border-zinc-800 rounded-xl text-white text-xs font-medium focus:outline-none focus:border-amber-500"
                                 />
 
@@ -991,7 +1374,7 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
                                     disabled={subiendoFoto}
                                     className="w-full py-2.5 px-4 bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-zinc-950 font-black text-xs uppercase rounded-xl flex items-center justify-center gap-1.5 cursor-pointer transition-all"
                                 >
-                                    <UserPlus className="w-4 h-4" /> Sumar
+                                    <UserPlus className="w-4 h-4" /> {t('Sumar', 'Add')}
                                 </button>
                             </div>
                         </div>
@@ -1033,19 +1416,22 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
                         <div className="flex items-center gap-2 pb-2 border-b border-red-900/30">
                             <RotateCcw className="w-4 h-4 text-red-400" />
                             <h3 className="text-xs font-extrabold text-red-400 uppercase tracking-widest">
-                                4. Reiniciar o Empezar Otro Viaje
+                                {t('4. Reiniciar o Empezar Otro Viaje', '4. Reset or Start Another Trip')}
                             </h3>
                         </div>
 
                         <p className="text-[11px] text-zinc-400 leading-relaxed">
-                            Limpia gastos, integrantes y datos de la póliza anterior para arrancar un nuevo viaje, conservando tu documento y contacto de emergencia si ya los cargaste.
+                            {t(
+                                'Limpia gastos, integrantes y datos de la póliza anterior para arrancar un nuevo viaje, conservando tu documento y contacto de emergencia si ya los cargaste.',
+                                'Clears expenses, members, locations, and previous insurance details to start a new trip, while keeping your ID and emergency contact if already saved.'
+                            )}
                         </p>
 
                         <input
                             type="text"
                             value={nombreNuevoViaje}
                             onChange={(e) => setNombreNuevoViaje(e.target.value)}
-                            placeholder="Nombre del próximo viaje (opcional)"
+                            placeholder={t('Nombre del próximo viaje (opcional)', 'Next trip name (optional)')}
                             className="w-full px-3.5 py-2.5 bg-zinc-900 border border-zinc-800 rounded-xl text-white text-xs font-medium focus:outline-none focus:border-red-500"
                         />
 
@@ -1055,7 +1441,7 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState, onGuardar }) => {
                             disabled={subiendoFoto}
                             className="w-full py-3 bg-red-500/15 hover:bg-red-500/25 disabled:opacity-50 border border-red-500/40 text-red-300 font-black text-xs uppercase tracking-wider rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer"
                         >
-                            <RotateCcw className="w-4 h-4" /> Reiniciar Viaje Compartido
+                            <RotateCcw className="w-4 h-4" /> {t('Reiniciar Viaje Compartido', 'Reset Shared Trip')}
                         </button>
                     </div>
                 </div>

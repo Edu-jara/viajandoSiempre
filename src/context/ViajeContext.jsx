@@ -1,10 +1,10 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { db } from '../firebase';
-import { doc, onSnapshot, setDoc } from 'firebase/firestore';
+import { doc, onSnapshot, setDoc, getDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
 
 const ViajeContext = createContext();
 
-const VIAJE_DOC_REF = doc(db, 'viajes', 'viaje-grupal-principal');
+
 const PORTADA_DEFAULT = 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?q=80&w=600&auto=format&fit=crop';
 const STORAGE_PUNTOS_KEY = 'viaje_puntos_base';
 const MAX_HISTORIAL_ELIMINADOS = 10;
@@ -43,6 +43,19 @@ const normalizarAsistencia = (rawAsistencia = {}) => {
         ...limpia
     };
 };
+const obtenerViajeIdInicial = () => {
+    try {
+        const params = new URLSearchParams(window.location.search);
+        const desdeUrl = params.get('viaje')?.trim();
+        if (desdeUrl) {
+            localStorage.setItem('viaje_activo_id', desdeUrl);
+            return desdeUrl;
+        }
+        return localStorage.getItem('viaje_activo_id') || '';
+    } catch {
+        return '';
+    }
+};
 
 const normalizarParticipante = (raw = {}) => ({
     ...raw,
@@ -62,7 +75,67 @@ const normalizarCotizacion = (valor, destino, origen) => {
     return Number.isFinite(num) && num > 0 ? num : 1;
 };
 
+const obtenerDeviceId = () => {
+    const clave = 'viajando_device_id';
+    try {
+        let id = localStorage.getItem(clave);
+        if (!id) {
+            id = typeof crypto !== 'undefined' && crypto.randomUUID
+                ? crypto.randomUUID()
+                : `dev_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+            localStorage.setItem(clave, id);
+        }
+        return id;
+    } catch {
+        return `dev_fallback_${Date.now()}`;
+    }
+};
+
+const STORAGE_IDIOMA = 'viajando_idioma';
+
+const obtenerIdiomaInicial = () => {
+    try {
+        const guardado = localStorage.getItem(STORAGE_IDIOMA);
+        if (guardado === 'es' || guardado === 'en') return guardado;
+        if (typeof navigator !== 'undefined' && navigator.language?.toLowerCase().startsWith('en')) {
+            return 'en';
+        }
+        return 'es';
+    } catch {
+        return 'es';
+    }
+};
+
+
+const STORAGE_GRUPOS_RECIENTES = 'viajando_grupos_recientes';
+const GUMROAD_PRODUCT_ID = import.meta.env.VITE_GUMROAD_PRODUCT_ID || 'TU_PRODUCT_ID_DE_GUMROAD';
+const MAX_DISPOSITIVOS_GUMROAD = 3;
+
+const leerGruposRecientes = () => {
+    try {
+        const raw = localStorage.getItem(STORAGE_GRUPOS_RECIENTES);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed : [];
+    } catch {
+        return [];
+    }
+};
+
+const guardarGrupoReciente = (id, nombre) => {
+    if (!id) return;
+    const actuales = leerGruposRecientes().filter((g) => g.id !== id);
+    const actualizado = [
+        { id, nombre: nombre || `Grupo ${id.slice(0, 6)}`, ultimaConexion: Date.now() },
+        ...actuales
+    ].slice(0, 5); // Guarda los últimos 5 grupos
+    localStorage.setItem(STORAGE_GRUPOS_RECIENTES, JSON.stringify(actualizado));
+    return actualizado;
+};
+
 export const ViajeProvider = ({ children }) => {
+    const [viajeId, setViajeId] = useState(() => obtenerViajeIdInicial());
+    const modoSolo = !viajeId;
+    const viajeDocRef = viajeId ? doc(db, 'viajes', viajeId) : null;
     const [usuarioLocal, setUsuarioLocal] = useState(() => {
         try {
             const saved = localStorage.getItem('viaje_usuario_local');
@@ -80,70 +153,315 @@ export const ViajeProvider = ({ children }) => {
             return [];
         }
     });
+    const [licenciaActiva, setLicenciaActiva] = useState(() => {
+        try {
+            const saved = localStorage.getItem('viaje_licencia_activa');
+            return saved ? JSON.parse(saved) : null;
+        } catch {
+            return null;
+        }
+    });
 
+    const [idioma, setIdioma] = useState(() => obtenerIdiomaInicial());
+
+    const cambiarIdioma = (nuevoIdioma) => {
+        const validado = nuevoIdioma === 'en' ? 'en' : 'es';
+        setIdioma(validado);
+        try {
+            localStorage.setItem(STORAGE_IDIOMA, validado);
+        } catch { }
+    };
+
+
+    const [gruposRecientes, setGruposRecientes] = useState(() => leerGruposRecientes());
     const [nombreViaje, setNombreViaje] = useState('Mendoza 2026');
     const [portadaViaje, setPortadaViaje] = useState(PORTADA_DEFAULT);
     const [monedaDestino, setMonedaDestino] = useState('ARS');
     const [monedaOrigen, setMonedaOrigen] = useState('USD');
     const [cotizacion, setCotizacion] = useState(1);
-    const [gastosList, setGastosList] = useState([]);
     const [gastosEliminados, setGastosEliminados] = useState([]);
     const [participantesList, setParticipantesList] = useState([]);
     const [isConfigOpen, setIsConfigOpen] = useState(false);
     const [ubicacionesMap, setUbicacionesMap] = useState({});
 
-    useEffect(() => {
-        const unsubscribe = onSnapshot(VIAJE_DOC_REF, (docSnap) => {
-            if (docSnap.exists()) {
-                const data = docSnap.data();
-                if (data.nombreViaje !== undefined) setNombreViaje(data.nombreViaje);
-                if (data.portadaViaje !== undefined) setPortadaViaje(data.portadaViaje);
 
-                const destinoDoc = data.monedaDestino || 'ARS';
-                const origenDoc = data.monedaOrigen || 'USD';
-                setMonedaDestino(destinoDoc);
-                setMonedaOrigen(origenDoc);
-                if (data.cotizacion !== undefined) {
-                    setCotizacion(normalizarCotizacion(data.cotizacion, destinoDoc, origenDoc));
+    const [gastosList, setGastosList] = useState(() => {
+        if (obtenerViajeIdInicial()) return [];
+        try {
+            const saved = localStorage.getItem('viaje_solo_gastos');
+            return saved ? JSON.parse(saved) : [];
+        } catch {
+            return [];
+        }
+    });
+
+    useEffect(() => {
+        if (!modoSolo) return;
+        try {
+            localStorage.setItem('viaje_solo_gastos', JSON.stringify(gastosList));
+        } catch { }
+    }, [gastosList, modoSolo]);
+
+    const construirLinkViaje = (idViaje) => {
+        if (!idViaje || typeof window === 'undefined') return '';
+        const url = new URL(window.location.href);
+        url.searchParams.set('viaje', idViaje);
+        return url.toString();
+    };
+
+    const crearViajeGrupal = async (nombreNuevoViaje = 'Viaje Grupal') => {
+        if (!licenciaActiva?.codigo) {
+            return {
+                ok: false,
+                requiereLicencia: true,
+                mensaje: 'Necesitás activar tu código de licencia para crear un viaje grupal.'
+            };
+        }
+
+        const nombreLimpio = (typeof nombreNuevoViaje === 'string' && nombreNuevoViaje.trim())
+            ? nombreNuevoViaje.trim()
+            : 'Viaje Grupal';
+
+        const slugBase = nombreLimpio
+            .toLowerCase()
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-|-$/g, '')
+            .slice(0, 20) || 'viaje';
+
+        const nuevoId = `${slugBase}-${Date.now().toString(36)}`;
+        const nuevoRef = doc(db, 'viajes', nuevoId);
+
+        const tienePerfil = Boolean(usuarioLocal?.nombre && usuarioLocal.nombre.trim() !== '');
+        const participantesIniciales = tienePerfil
+            ? [normalizarParticipante(usuarioLocal)]
+            : [];
+
+        const payloadInicial = {
+            nombreViaje: nombreLimpio,
+            portadaViaje: portadaViaje || PORTADA_DEFAULT,
+            monedaDestino: monedaDestino || 'ARS',
+            monedaOrigen: monedaOrigen || 'USD',
+            cotizacion: normalizarCotizacion(cotizacion, monedaDestino, monedaOrigen),
+            gastos: [],
+            gastosEliminados: [],
+            participantes: participantesIniciales,
+            ubicaciones: {},
+            puntosBase: [],
+            creadoPorDeviceId: obtenerDeviceId(),
+            licenciaCodigo: licenciaActiva.codigo,
+            creadoEn: new Date().toISOString()
+        };
+
+        try {
+            await setDoc(nuevoRef, payloadInicial);
+            localStorage.setItem('viaje_activo_id', nuevoId);
+
+            const listaActualizada = guardarGrupoReciente(nuevoId, nombreLimpio);
+            if (listaActualizada) setGruposRecientes(listaActualizada);
+
+            setViajeId(nuevoId);
+            setNombreViaje(nombreLimpio);
+            setGastosList([]);
+            setGastosEliminados([]);
+            setParticipantesList(participantesIniciales);
+            setUbicacionesMap({});
+            setPuntosBase([]);
+
+            const url = new URL(window.location.href);
+            url.searchParams.set('viaje', nuevoId);
+            window.history.replaceState({}, '', url.toString());
+
+            return {
+                ok: true,
+                viajeId: nuevoId,
+                linkInvitacion: construirLinkViaje(nuevoId)
+            };
+        } catch (error) {
+            console.error('Error al crear viaje grupal:', error);
+            return {
+                ok: false,
+                mensaje: 'No se pudo crear el viaje grupal. Revisá la conexión.'
+            };
+        }
+    };
+
+
+    const conectarAViajeGrupal = (targetId) => {
+        const idLimpio = (targetId || '').trim();
+        if (!idLimpio) return;
+
+        localStorage.setItem('viaje_activo_id', idLimpio);
+        const url = new URL(window.location.href);
+        url.searchParams.set('viaje', idLimpio);
+        window.history.replaceState({}, '', url.toString());
+
+        setViajeId(idLimpio);
+    };
+
+    const salirDelViajeGrupal = () => {
+        try {
+            localStorage.removeItem('viaje_activo_id');
+            const url = new URL(window.location.href);
+            url.searchParams.delete('viaje');
+            window.history.replaceState({}, '', url.toString());
+        } catch { }
+
+        setViajeId('');
+        setGastosList([]);
+        setGastosEliminados([]);
+        setParticipantesList([]);
+        setUbicacionesMap({});
+    };
+
+
+    const activarLicencia = async (codigoIngresado) => {
+        const codigo = (codigoIngresado || '').trim().toUpperCase();
+        if (!codigo) {
+            return { ok: false, mensaje: 'Ingresá un código de licencia.' };
+        }
+
+        const deviceId = obtenerDeviceId(); // Tu helper actual de viajando_device_id
+
+        try {
+            // 1) Intentar primero en Firestore (licencias emitidas para Argentina / manuales)
+            const licRef = doc(db, 'licencias', codigo);
+            const licSnap = await getDoc(licRef);
+
+            if (licSnap.exists()) {
+                const licData = licSnap.data();
+
+                if (licData.activa === false) {
+                    return { ok: false, mensaje: 'Esta licencia fue desactivada.' };
                 }
 
-                setGastosList(Array.isArray(data.gastos) ? data.gastos : []);
-                setGastosEliminados(Array.isArray(data.gastosEliminados) ? data.gastosEliminados : []);
-                setParticipantesList(
-                    Array.isArray(data.participantes)
-                        ? data.participantes.map(normalizarParticipante)
-                        : []
-                );
-                setUbicacionesMap(
-                    data.ubicaciones && typeof data.ubicaciones === 'object' ? data.ubicaciones : {}
-                );
+                const maxDisp = Number(licData.maxDispositivos) || 3;
+                const dispositivos = Array.isArray(licData.dispositivos) ? licData.dispositivos : [];
 
-                const puntosDoc = Array.isArray(data.puntosBase) ? data.puntosBase : [];
-                setPuntosBase(puntosDoc);
-                try {
-                    localStorage.setItem(STORAGE_PUNTOS_KEY, JSON.stringify(puntosDoc));
-                } catch { }
+                if (!dispositivos.includes(deviceId) && dispositivos.length >= maxDisp) {
+                    return {
+                        ok: false,
+                        mensaje: `Límite de ${maxDisp} dispositivos alcanzado para esta licencia.`
+                    };
+                }
 
-            } else {
-                setDoc(VIAJE_DOC_REF, {
-                    nombreViaje: 'Mendoza 2026',
-                    portadaViaje: PORTADA_DEFAULT,
-                    monedaDestino: 'ARS',
-                    monedaOrigen: 'USD',
-                    cotizacion: 1,
-                    gastos: [],
-                    gastosEliminados: [],
-                    participantes: [],
-                    ubicaciones: {},
-                    puntosBase: []
-                });
+                if (!dispositivos.includes(deviceId)) {
+                    await updateDoc(licRef, {
+                        dispositivos: [...dispositivos, deviceId],
+                        ultimaActivacion: serverTimestamp()
+                    });
+                }
+
+                const payloadLicencia = {
+                    codigo,
+                    origen: 'firestore',
+                    activadaEn: Date.now()
+                };
+
+                localStorage.setItem('viaje_licencia_activa', JSON.stringify(payloadLicencia));
+                setLicenciaActiva(payloadLicencia);
+                return { ok: true, mensaje: 'Licencia activada correctamente.' };
             }
-        }, (error) => {
-            console.error("Error sincronizando con Firebase:", error);
-        });
+
+            // 2) Si no está en Firestore, validar contra Gumroad API (ventas internacionales USD)
+            const resp = await fetch('https://api.gumroad.com/v2/licenses/verify', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: new URLSearchParams({
+                    product_id: GUMROAD_PRODUCT_ID,
+                    license_key: codigo,
+                    increment_uses_count: 'true'
+                })
+            });
+
+            const gumroadData = await resp.json();
+
+            if (gumroadData?.success) {
+                const purchase = gumroadData.purchase || {};
+
+                if (purchase.refunded || purchase.chargebacked) {
+                    return { ok: false, mensaje: 'Esta licencia fue reembolsada o cancelada.' };
+                }
+
+                if (Number(gumroadData.uses || 1) > MAX_DISPOSITIVOS_GUMROAD) {
+                    return {
+                        ok: false,
+                        mensaje: `Esta licencia ya alcanzó el máximo de ${MAX_DISPOSITIVOS_GUMROAD} activaciones.`
+                    };
+                }
+
+                const payloadLicencia = {
+                    codigo,
+                    origen: 'gumroad',
+                    email: purchase.email || null,
+                    activadaEn: Date.now()
+                };
+
+                localStorage.setItem('viaje_licencia_activa', JSON.stringify(payloadLicencia));
+                setLicenciaActiva(payloadLicencia);
+                return { ok: true, mensaje: 'Licencia internacional activada correctamente.' };
+            }
+
+            return { ok: false, mensaje: 'Código de licencia inválido o inexistente.' };
+        } catch (error) {
+            console.error('Error al validar licencia:', error);
+            return {
+                ok: false,
+                mensaje: 'No se pudo verificar la licencia. Revisá tu conexión e intentá de nuevo.'
+            };
+        }
+    };
+
+    useEffect(() => {
+        if (!viajeId || !viajeDocRef) {
+            return;
+        }
+
+        const unsubscribe = onSnapshot(
+            viajeDocRef,
+            (docSnap) => {
+                if (docSnap.exists()) {
+                    const data = docSnap.data();
+                    if (data.nombreViaje !== undefined) setNombreViaje(data.nombreViaje);
+                    if (data.portadaViaje !== undefined) setPortadaViaje(data.portadaViaje);
+
+                    const listaActualizada = guardarGrupoReciente(viajeId, data?.nombreViaje);
+                    if (listaActualizada) setGruposRecientes(listaActualizada);
+
+                    const destinoDoc = data.monedaDestino || 'ARS';
+                    const origenDoc = data.monedaOrigen || 'USD';
+                    setMonedaDestino(destinoDoc);
+                    setMonedaOrigen(origenDoc);
+                    if (data.cotizacion !== undefined) {
+                        setCotizacion(normalizarCotizacion(data.cotizacion, destinoDoc, origenDoc));
+                    }
+
+                    setGastosList(Array.isArray(data.gastos) ? data.gastos : []);
+                    setGastosEliminados(Array.isArray(data.gastosEliminados) ? data.gastosEliminados : []);
+                    setParticipantesList(
+                        Array.isArray(data.participantes)
+                            ? data.participantes.map(normalizarParticipante)
+                            : []
+                    );
+                    setUbicacionesMap(
+                        data.ubicaciones && typeof data.ubicaciones === 'object' ? data.ubicaciones : {}
+                    );
+
+                    const puntosDoc = Array.isArray(data.puntosBase) ? data.puntosBase : [];
+                    setPuntosBase(puntosDoc);
+                    try {
+                        localStorage.setItem(STORAGE_PUNTOS_KEY, JSON.stringify(puntosDoc));
+                    } catch { }
+                }
+            },
+            (error) => {
+                console.error('Error sincronizando con Firebase:', error);
+            }
+        );
 
         return () => unsubscribe();
-    }, []);
+    }, [viajeId]);
 
     const viajeState = {
         nombreViaje,
@@ -201,7 +519,10 @@ export const ViajeProvider = ({ children }) => {
         setMonedaOrigen(origenLimpio);
         setCotizacion(cotizacionLimpia);
 
-        await setDoc(VIAJE_DOC_REF, payload, { merge: true });
+
+        if (viajeDocRef) {
+            await setDoc(viajeDocRef, payload, { merge: true });
+        }
     };
 
     const agregarGasto = async (nuevoGasto) => {
@@ -250,14 +571,16 @@ export const ViajeProvider = ({ children }) => {
         setParticipantesList(participantesActualizados);
         setGastosList(nuevaListaGastos);
 
-        await setDoc(
-            VIAJE_DOC_REF,
-            {
-                gastos: nuevaListaGastos,
-                participantes: participantesActualizados
-            },
-            { merge: true }
-        );
+        if (viajeDocRef) {
+            await setDoc(
+                viajeDocRef,
+                {
+                    gastos: nuevaListaGastos,
+                    participantes: participantesActualizados
+                },
+                { merge: true }
+            );
+        }
     };
 
     const eliminarGasto = async (gastoId, gastoFallback = null, indiceGlobal = -1) => {
@@ -304,14 +627,16 @@ export const ViajeProvider = ({ children }) => {
         setGastosList(nuevaListaGastos);
         setGastosEliminados(historialActualizado);
 
-        await setDoc(
-            VIAJE_DOC_REF,
-            {
-                gastos: nuevaListaGastos,
-                gastosEliminados: historialActualizado
-            },
-            { merge: true }
-        );
+        if (viajeDocRef) {
+            await setDoc(
+                viajeDocRef,
+                {
+                    gastos: nuevaListaGastos,
+                    gastosEliminados: historialActualizado
+                },
+                { merge: true }
+            );
+        }
     };
 
     const restaurarGasto = async (itemEliminado) => {
@@ -335,21 +660,25 @@ export const ViajeProvider = ({ children }) => {
         setGastosList(nuevaListaGastos);
         setGastosEliminados(nuevoHistorial);
 
-        await setDoc(
-            VIAJE_DOC_REF,
-            {
-                gastos: nuevaListaGastos,
-                gastosEliminados: nuevoHistorial
-            },
-            { merge: true }
-        );
+        if (viajeDocRef) {
+            await setDoc(
+                viajeDocRef,
+                {
+                    gastos: nuevaListaGastos,
+                    gastosEliminados: nuevoHistorial
+                },
+                { merge: true }
+            );
+        }
     };
 
     const agregarParticipante = async (nuevoParticipante) => {
         const participanteLimpio = normalizarParticipante(nuevoParticipante);
         const nuevaLista = [...participantesList.map(normalizarParticipante), participanteLimpio];
         setParticipantesList(nuevaLista);
-        await setDoc(VIAJE_DOC_REF, { participantes: nuevaLista }, { merge: true });
+        if (viajeDocRef) {
+            await setDoc(viajeDocRef, { participantes: nuevaLista }, { merge: true });
+        }
     };
 
     const sincronizarUsuarioEnGrupo = async (datosUsuario) => {
@@ -371,8 +700,12 @@ export const ViajeProvider = ({ children }) => {
             : [...listaSegura.map(normalizarParticipante), normalizarParticipante(usuarioCompleto)];
 
         setParticipantesList(nuevaLista);
-        await setDoc(VIAJE_DOC_REF, { participantes: nuevaLista }, { merge: true });
+
+        if (viajeDocRef) {
+            await setDoc(viajeDocRef, { participantes: nuevaLista }, { merge: true });
+        }
     };
+
     const actualizarUbicacionIntegrante = async (participanteId, datosUbicacion) => {
         const idFinal = participanteId || usuarioLocal?.id;
         if (!idFinal || !datosUbicacion) return;
@@ -407,11 +740,9 @@ export const ViajeProvider = ({ children }) => {
 
         setUbicacionesMap(siguienteMapa);
 
-        await setDoc(
-            VIAJE_DOC_REF,
-            { ubicaciones: siguienteMapa },
-            { merge: true }
-        );
+        if (viajeDocRef) {
+            await setDoc(viajeDocRef, { ubicaciones: siguienteMapa }, { merge: true });
+        }
     };
 
     const agregarPuntoBase = async (nuevoPunto) => {
@@ -437,9 +768,13 @@ export const ViajeProvider = ({ children }) => {
             localStorage.setItem(STORAGE_PUNTOS_KEY, JSON.stringify(nuevaLista));
         } catch { }
 
-        try {
-            await setDoc(VIAJE_DOC_REF, { puntosBase: nuevaLista }, { merge: true });
-        } catch { }
+
+
+        if (viajeDocRef) {
+            try {
+                await setDoc(viajeDocRef, { puntosBase: nuevaLista }, { merge: true });
+            } catch { }
+        }
     };
 
     const eliminarPuntoBase = async (puntoId) => {
@@ -449,14 +784,19 @@ export const ViajeProvider = ({ children }) => {
             localStorage.setItem(STORAGE_PUNTOS_KEY, JSON.stringify(nuevaLista));
         } catch { }
 
-        await setDoc(VIAJE_DOC_REF, { puntosBase: nuevaLista }, { merge: true });
+
+        if (viajeDocRef) {
+            try {
+                await setDoc(viajeDocRef, { puntosBase: nuevaLista }, { merge: true });
+            } catch { }
+        }
     };
 
 
     // Reinicia gastos y participantes en Firestore, manteniendo al usuario actual si ya tiene perfil
     const reiniciarViaje = async (nuevoNombre = 'Nuevo Viaje') => {
         const confirmar = window.confirm(
-            '¿Querés reiniciar el viaje? Se borrarán gastos, participantes y la póliza del viaje anterior (se conservan tu documento y contacto de emergencia).'
+            '¿Querés reiniciar el viaje? Se limpiarán gastos, participantes, ubicaciones y la póliza del viaje anterior, conservando tu perfil, documento y contacto de emergencia.'
         );
         if (!confirmar) return;
 
@@ -475,11 +815,7 @@ export const ViajeProvider = ({ children }) => {
             ? {
                 ...usuarioBase,
                 asistencia: {
-                    ...asistenciaAnterior,
-                    aseguradora: '',
-                    numeroPoliza: '',
-                    telefonoEmergencia: '',
-                    comprobanteUrl: '',
+                    ...ASISTENCIA_DEFAULT,
                     documentoUrl: asistenciaAnterior.documentoUrl || '',
                     contactoEmergenciaNombre: asistenciaAnterior.contactoEmergenciaNombre || '',
                     contactoEmergenciaTelefono: asistenciaAnterior.contactoEmergenciaTelefono || ''
@@ -495,28 +831,43 @@ export const ViajeProvider = ({ children }) => {
                 localStorage.setItem('viaje_usuario_local', JSON.stringify(usuarioInicial));
             }
 
-            await setDoc(VIAJE_DOC_REF, {
-                nombreViaje: nombreLimpio,
-                portadaViaje: PORTADA_DEFAULT,
-                monedaDestino,
-                monedaOrigen,
-                cotizacion,
-                gastos: [],
-                gastosEliminados: [],
-                participantes: participantesIniciales,
-                ubicaciones: {}
-            });
-
+            if (viajeDocRef) {
+                await setDoc(viajeDocRef, {
+                    nombreViaje: nombreLimpio,
+                    portadaViaje: PORTADA_DEFAULT,
+                    monedaDestino,
+                    monedaOrigen,
+                    cotizacion,
+                    gastos: [],
+                    gastosEliminados: [],
+                    participantes: participantesIniciales,
+                    ubicaciones: {},
+                    puntosBase: []
+                });
+            }
             setNombreViaje(nombreLimpio);
             setPortadaViaje(PORTADA_DEFAULT);
             setGastosList([]);
             setGastosEliminados([]);
             setParticipantesList(participantesIniciales);
+            setUbicacionesMap({});
+            setPuntosBase([]);
 
-            localStorage.removeItem('viaje_state');
-            localStorage.removeItem('viaje_gastos');
-            localStorage.removeItem('viaje_participantes');
-            localStorage.removeItem('viajando_respaldo_comprobante');
+            [
+                'viaje_state',
+                'viaje_gastos',
+                'viaje_participantes',
+                'viaje_ubicaciones',
+                'viaje_ubicacion_pendiente',
+                'viaje_puntos_base',
+                'viajando_respaldo_comprobante'
+            ].forEach((clave) => {
+                try {
+                    localStorage.removeItem(clave);
+                } catch {
+                    // Ignorar errores de storage
+                }
+            });
 
             alert('Viaje reiniciado. Ya pueden cargar los datos del nuevo viaje.');
         } catch (error) {
@@ -611,6 +962,17 @@ export const ViajeProvider = ({ children }) => {
             isConfigOpen,
             ubicaciones: ubicacionesMap,
             puntosBase,
+            viajeId,
+            modoSolo,
+            licenciaActiva,
+            gruposRecientes,
+            idioma,
+            cambiarIdioma,
+            conectarAViajeGrupal,
+            activarLicencia,
+            crearViajeGrupal,
+            salirDelViajeGrupal,
+            construirLinkViaje,
             agregarPuntoBase,
             eliminarPuntoBase,
             actualizarUbicacionIntegrante,
@@ -622,6 +984,7 @@ export const ViajeProvider = ({ children }) => {
             agregarParticipante,
             sincronizarUsuarioEnGrupo,
             reiniciarViaje,
+
 
         }}>
             {children}

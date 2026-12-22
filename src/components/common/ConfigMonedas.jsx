@@ -49,6 +49,8 @@ export const parsearCotizacion = (valor) => {
     return Number.isFinite(num) && num > 0 ? num : 1;
 };
 
+
+
 /**
  * Props esperadas desde tu modal de configuración:
  * - monedaDestino: string (ej. 'ARS')
@@ -60,8 +62,10 @@ const ConfigMonedas = ({
     monedaDestino = 'ARS',
     monedaOrigen = 'USD',
     cotizacion = 1,
+    idioma = 'es',
     onChange
 }) => {
+    const t = (es, en) => (idioma === 'en' ? en : es);
     const [cotizacionInput, setCotizacionInput] = useState(String(cotizacion || 1));
     const [cargando, setCargando] = useState(false);
     const [estadoApi, setEstadoApi] = useState(''); // 'ok' | 'cache' | 'error' | ''
@@ -161,44 +165,54 @@ const ConfigMonedas = ({
         [onChange]
     );
 
+
     const handleCambioDestino = (nuevoDestino) => {
-        onChange?.({
-            monedaDestino: nuevoDestino,
-            monedaOrigen,
-            cotizacion: nuevoDestino === monedaOrigen ? 1 : parsearCotizacion(cotizacionInput)
-        });
+        if (nuevoDestino === monedaOrigen) {
+            setCotizacionInput('1');
+            setEstadoApi('');
+            onChange?.({
+                monedaDestino: nuevoDestino,
+                monedaOrigen,
+                cotizacion: 1
+            });
+            return;
+        }
         buscarCotizacionApi(monedaOrigen, nuevoDestino, false);
     };
 
     const handleCambioOrigen = (nuevoOrigen) => {
-        onChange?.({
-            monedaDestino,
-            monedaOrigen: nuevoOrigen,
-            cotizacion: nuevoOrigen === monedaDestino ? 1 : parsearCotizacion(cotizacionInput)
-        });
+        if (nuevoOrigen === monedaDestino) {
+            setCotizacionInput('1');
+            setEstadoApi('');
+            onChange?.({
+                monedaDestino,
+                monedaOrigen: nuevoOrigen,
+                cotizacion: 1
+            });
+            return;
+        }
         buscarCotizacionApi(nuevoOrigen, monedaDestino, false);
-    };
-
-    const handleCambioCotizacionManual = (texto) => {
-        setCotizacionInput(texto);
-        setEstadoApi('');
-        const numero = parsearCotizacion(texto);
-        onChange?.({
-            monedaDestino,
-            monedaOrigen,
-            cotizacion: numero
-        });
     };
 
     const monedasIguales = monedaDestino === monedaOrigen;
 
+    const handleCambioCotizacionManual = (valor) => {
+    setCotizacionInput(valor);
+    setEstadoApi('');
+    const num = parsearCotizacion(valor);
+    onChange?.({
+        monedaDestino,
+        monedaOrigen,
+        cotizacion: num
+    });
+};
     return (
         <div className="bg-zinc-900/80 border border-zinc-800 rounded-2xl p-4 space-y-4">
             <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                     <ArrowLeftRight className="w-4 h-4 text-amber-400" />
                     <h4 className="text-xs font-extrabold text-zinc-200 uppercase tracking-wider">
-                        Monedas y Cotización del Viaje
+                        {t('Monedas y Cotización del Viaje', 'Trip Currencies & Exchange Rate')}
                     </h4>
                 </div>
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-zinc-800 text-amber-300">
@@ -211,7 +225,7 @@ const ConfigMonedas = ({
                 <div className="space-y-1">
                     <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider flex items-center gap-1">
                         <Globe className="w-3 h-3 text-emerald-400" />
-                        Moneda del destino (cargas)
+                        {t('Moneda del destino (cargas)', 'Destination currency (expenses)')}
                     </label>
                     <select
                         value={monedaDestino}
@@ -230,7 +244,7 @@ const ConfigMonedas = ({
                 <div className="space-y-1">
                     <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider flex items-center gap-1">
                         <Wallet className="w-3 h-3 text-amber-400" />
-                        Moneda de origen (resumen)
+                        {t('Moneda de origen (resumen)', 'Home currency (summary)')}
                     </label>
                     <select
                         value={monedaOrigen}
@@ -269,26 +283,32 @@ const ConfigMonedas = ({
                             className="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-[11px] font-bold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
                         >
                             <RefreshCw className={`w-3.5 h-3.5 ${cargando ? 'animate-spin' : ''}`} />
-                            {cargando ? 'Consultando...' : 'Traer cotización actual'}
+                            {cargando ? t('Consultando...', 'Fetching...') : t('Traer cotización actual', 'Get live rate')}
                         </button>
                     </div>
 
                     <div className="flex items-center justify-between text-[10px] text-zinc-500">
-                        <span>Podés editar el valor a mano si cambiaste plata o usaste otro tipo de cambio.</span>
+                        <span>{t(
+                            'Podés editar el valor a manual si cambiaste plata o usaste otro tipo de cambio.',
+                            'You can edit this manually if you exchanged cash or used a different rate.'
+                        )}</span>
                         {estadoApi === 'ok' && (
-                            <span className="text-emerald-400 font-bold">Actualizada</span>
+                            <span className="text-emerald-400 font-bold">{t('Actualizada', 'Updated')}</span>
                         )}
                         {estadoApi === 'cache' && (
-                            <span className="text-amber-400/90 font-semibold">Caché</span>
+                            <span className="text-amber-400/90 font-semibold">{t('Caché', 'Cached')}</span>
                         )}
                         {estadoApi === 'error' && (
-                            <span className="text-rose-400 font-semibold">Sin red · editá manual</span>
+                            <span className="text-rose-400 font-semibold">{t('Sin red · editá manual', 'Offline · edit manually')}</span>
                         )}
                     </div>
                 </div>
             ) : (
                 <p className="text-[11px] text-zinc-400">
-                    Ambas monedas son <strong className="text-zinc-200">{monedaDestino}</strong>: no hace falta conversión.
+                    {t(
+                        <>Ambas monedas son <strong className="text-zinc-200">{monedaDestino}</strong>: no hace falta conversión.</>,
+                        <>Both currencies are <strong className="text-zinc-200">{monedaDestino}</strong>: no conversion needed.</>
+                    )}
                 </p>
             )}
         </div>

@@ -352,6 +352,14 @@ const extraerPrimerNumero = (tel = '') => {
 const limpiarTelefono = (tel = '') => extraerPrimerNumero(tel).replace(/[^\d+]/g, '');
 const limpiarWhatsapp = (tel = '') => extraerPrimerNumero(tel).replace(/\D/g, '');
 
+// 1. Helper para obtener los datos de emergencia familiar de forma segura
+const obtenerContactoFamiliar = (usuario) => {
+    const asistencia = usuario?.asistencia || {};
+    return {
+        nombre: asistencia.contactoEmergenciaNombre || usuario?.contactoEmergenciaNombre || '',
+        telefono: asistencia.contactoEmergenciaTelefono || usuario?.contactoEmergenciaTelefono || ''
+    };
+};
 
 const obtenerRespaldoLocal = (tipo) => {
     const clave =
@@ -382,6 +390,23 @@ const SeguridadYMapaSection = () => {
         eliminarPuntoBase,
     } = contextoViaje;
     const actualizarUbicacionContexto = contextoViaje.actualizarUbicacionIntegrante;
+
+
+   const asistencia = viajeState?.usuario?.asistencia || {};
+
+    const aseguradora = asistencia.aseguradora?.trim() || '';
+    const numeroPoliza = asistencia.numeroPoliza?.trim() || '';
+    const telefono24hs = asistencia.telefono24hs?.trim() || '';
+    const whatsapp = asistencia.whatsapp?.trim() || '';
+
+    const comprobanteUrl = asistencia.comprobanteUrl || '';
+    const documentoUrl = asistencia.documentoUrl || '';
+
+    const usuarioActivo = viajeState?.usuario || participantes[0] || {};
+    const { nombre: contactoNombre, telefono: contactoTelefono } = obtenerContactoFamiliar(usuarioActivo);
+
+    const tieneSeguroCargado = Boolean(aseguradora || numeroPoliza || telefono24hs || whatsapp);
+    const tieneContactoCargado = Boolean(contactoNombre || contactoTelefono);
 
     const [ubicacionesLocales, setUbicacionesLocales] = useState(() => {
         try {
@@ -430,20 +455,9 @@ const SeguridadYMapaSection = () => {
 
     const [, setTick] = useState(0);
 
-    const asistencia = viajeState?.usuario?.asistencia || {};
 
-    const aseguradora = asistencia.aseguradora?.trim() || '';
-    const numeroPoliza = asistencia.numeroPoliza?.trim() || '';
-    const telefono24hs = asistencia.telefono24hs?.trim() || '';
-    const whatsapp = asistencia.whatsapp?.trim() || '';
-    const contactoNombre = asistencia.contactoEmergenciaNombre?.trim() || '';
-    const contactoTelefono = asistencia.contactoEmergenciaTelefono?.trim() || '';
-    const comprobanteUrl = asistencia.comprobanteUrl || '';
-    const documentoUrl = asistencia.documentoUrl || '';
 
-    const tieneSeguroCargado = Boolean(aseguradora || numeroPoliza || telefono24hs || whatsapp);
-    const tieneContactoCargado = Boolean(contactoNombre || contactoTelefono);
-
+    
 
 
     const [fotoModalUrl, setFotoModalUrl] = useState(null);
