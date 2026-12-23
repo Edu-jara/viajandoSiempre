@@ -116,9 +116,9 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState: viajeStateProp, onGua
     }));
 
 
-    const LINK_MERCADO_PAGO = 'https://mpago.la/TU_LINK_ARGENTINA';
-    const LINK_GUMROAD_USD = 'https://tuusuario.gumroad.com/l/group-trip-license';
-    const WHATSAPP_SOPORTE = '5492215340285';
+    const LINK_MERCADO_PAGO = import.meta.env.VITE_LINK_MERCADO_PAGO || '';
+    const LINK_GUMROAD_USD = import.meta.env.VITE_LINK_GUMROAD_USD || '';
+    const WHATSAPP_SOPORTE = import.meta.env.VITE_WHATSAPP_SOPORTE || '';
 
     const [nombreNuevoViaje, setNombreNuevoViaje] = useState('');
     const [isEditandoPerfil, setIsEditandoPerfil] = useState(false);

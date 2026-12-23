@@ -202,11 +202,10 @@ export const ViajeProvider = ({ children }) => {
         } catch { }
     }, [gastosList, modoSolo]);
 
-    const construirLinkViaje = (idViaje) => {
-        if (!idViaje || typeof window === 'undefined') return '';
-        const url = new URL(window.location.href);
-        url.searchParams.set('viaje', idViaje);
-        return url.toString();
+    const construirLinkViaje = (id) => {
+        if (!id) return '';
+        const baseUrl = (import.meta.env.VITE_APP_URL || window.location.origin).replace(/\/$/, '');
+        return `${baseUrl}/?viaje=${encodeURIComponent(id)}`;
     };
 
     const crearViajeGrupal = async (nombreNuevoViaje = 'Viaje Grupal') => {
