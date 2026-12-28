@@ -902,7 +902,6 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState: viajeStateProp, onGua
                                                 />
                                             </div>
                                         </div>
-
                                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                                             <div className="space-y-1 min-w-0">
                                                 <label className="block text-[10px] font-bold text-zinc-400 uppercase tracking-normal whitespace-nowrap truncate">
@@ -914,6 +913,19 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState: viajeStateProp, onGua
                                                     value={formData?.usuario?.asistencia?.contactoEmergenciaNombre || ''}
                                                     onChange={handleAsistenciaChange}
                                                     placeholder={t('Nombre del familiar', 'Emergency contact name')}
+                                                    className="w-full px-3 py-2.5 bg-zinc-950 border border-zinc-800 rounded-xl text-white text-xs font-medium focus:outline-none focus:border-emerald-500"
+                                                />
+                                            </div>
+                                            <div className="space-y-1 min-w-0">
+                                                <label className="block text-[10px] font-bold text-zinc-400 uppercase tracking-normal whitespace-nowrap truncate">
+                                                    {t('Teléfono de Emergencia', 'Emergency Phone')}
+                                                </label>
+                                                <input
+                                                    type="tel"
+                                                    name="contactoEmergenciaTelefono"
+                                                    value={formData?.usuario?.asistencia?.contactoEmergenciaTelefono || ''}
+                                                    onChange={handleAsistenciaChange}
+                                                    placeholder={t('+54 9 11 1234-5678', '+1 555 123-4567')}
                                                     className="w-full px-3 py-2.5 bg-zinc-950 border border-zinc-800 rounded-xl text-white text-xs font-medium focus:outline-none focus:border-emerald-500"
                                                 />
                                             </div>

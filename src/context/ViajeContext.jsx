@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
 import { db } from '../firebase';
 import { doc, onSnapshot, setDoc, getDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
 
@@ -174,13 +174,37 @@ export const ViajeProvider = ({ children }) => {
 
 
     const [gruposRecientes, setGruposRecientes] = useState(() => leerGruposRecientes());
-    const [nombreViaje, setNombreViaje] = useState('Mendoza 2026');
-    const [portadaViaje, setPortadaViaje] = useState(PORTADA_DEFAULT);
+    const [nombreViaje, setNombreViaje] = useState(() => {
+        try {
+            if (obtenerViajeIdInicial()) return '';
+            return localStorage.getItem('viaje_solo_nombre') || 'Viaje personal';
+        } catch {
+            return 'Viaje personal';
+        }
+    });
+
+    const [portadaViaje, setPortadaViaje] = useState(() => {
+        try {
+            if (obtenerViajeIdInicial()) return PORTADA_DEFAULT;
+            return localStorage.getItem('viaje_solo_portada') || PORTADA_DEFAULT;
+        } catch {
+            return PORTADA_DEFAULT;
+        }
+    });
     const [monedaDestino, setMonedaDestino] = useState('ARS');
     const [monedaOrigen, setMonedaOrigen] = useState('USD');
     const [cotizacion, setCotizacion] = useState(1);
     const [gastosEliminados, setGastosEliminados] = useState([]);
-    const [participantesList, setParticipantesList] = useState([]);
+    const [participantesList, setParticipantesList] = useState(() => {
+        try {
+            if (obtenerViajeIdInicial()) return [];
+            const saved = localStorage.getItem('viaje_solo_participantes');
+            const parsed = saved ? JSON.parse(saved) : [];
+            return Array.isArray(parsed) ? parsed : [];
+        } catch {
+            return [];
+        }
+    });
     const [isConfigOpen, setIsConfigOpen] = useState(false);
     const [ubicacionesMap, setUbicacionesMap] = useState({});
 
@@ -197,10 +221,37 @@ export const ViajeProvider = ({ children }) => {
 
     useEffect(() => {
         if (!modoSolo) return;
+        const payload = JSON.stringify(gastosList);
         try {
-            localStorage.setItem('viaje_solo_gastos', JSON.stringify(gastosList));
-        } catch { }
+            localStorage.setItem('viaje_solo_gastos', payload);
+        } catch {
+            try {
+                const sinFotos = gastosList.map(({ foto, comprobante, ...resto }) => resto);
+                localStorage.setItem('viaje_solo_gastos', JSON.stringify(sinFotos));
+            } catch { }
+        }
     }, [gastosList, modoSolo]);
+
+    useEffect(() => {
+        if (!modoSolo) return;
+        try {
+            localStorage.setItem('viaje_solo_participantes', JSON.stringify(participantesList));
+        } catch { }
+    }, [participantesList, modoSolo]);
+
+    useEffect(() => {
+        if (!modoSolo) return;
+        try {
+            localStorage.setItem('viaje_solo_portada', portadaViaje || '');
+        } catch { }
+    }, [portadaViaje, modoSolo]);
+
+    useEffect(() => {
+        if (!modoSolo) return;
+        try {
+            localStorage.setItem('viaje_solo_nombre', nombreViaje || '');
+        } catch { }
+    }, [nombreViaje, modoSolo]);
 
     const construirLinkViaje = (id) => {
         if (!id) return '';
@@ -462,7 +513,7 @@ export const ViajeProvider = ({ children }) => {
         return () => unsubscribe();
     }, [viajeId]);
 
-    const viajeState = {
+    const viajeState = useMemo(() => ({
         nombreViaje,
         portadaViaje,
         monedaDestino,
@@ -470,7 +521,15 @@ export const ViajeProvider = ({ children }) => {
         cotizacion,
         usuario: usuarioLocal,
         ubicaciones: ubicacionesMap
-    };
+    }), [
+        nombreViaje,
+        portadaViaje,
+        monedaDestino,
+        monedaOrigen,
+        cotizacion,
+        usuarioLocal,
+        ubicacionesMap
+    ]);
 
     const guardarConfiguracion = async (nuevosDatos) => {
         const nombreLimpio = nuevosDatos.nombreViaje ?? nombreViaje;
@@ -842,7 +901,9 @@ export const ViajeProvider = ({ children }) => {
         try {
             if (usuarioInicial) {
                 setUsuarioLocal(usuarioInicial);
-                localStorage.setItem('viaje_usuario_local', JSON.stringify(usuarioInicial));
+                try {
+                    localStorage.setItem('viaje_usuario_local', JSON.stringify(usuarioInicial));
+                } catch { }
             }
 
             // 3) Solo escribe en Firestore si existe viajeDocRef (en modoSolo se queda local)
@@ -861,6 +922,27 @@ export const ViajeProvider = ({ children }) => {
                 });
             }
 
+            // 4) Limpia respaldos locales del viaje anterior (conserva licencia y perfil)
+            [
+                'viaje_state',
+                'viaje_gastos',
+                'viaje_participantes',
+                'viaje_ubicaciones',
+                'viaje_ubicacion_pendiente',
+                STORAGE_PUNTOS_KEY,
+                'viajando_respaldo_comprobante',
+                'viaje_solo_nombre',
+                'viaje_solo_portada',
+                'viaje_solo_participantes',
+                'viaje_solo_gastos'
+            ].forEach((clave) => {
+                try {
+                    localStorage.removeItem(clave);
+                } catch {
+                    // Ignorar errores de storage
+                }
+            });
+
             setNombreViaje(nombreLimpio);
             setPortadaViaje(PORTADA_DEFAULT);
             setGastosList([]);
@@ -869,22 +951,14 @@ export const ViajeProvider = ({ children }) => {
             setUbicacionesMap({});
             setPuntosBase([]);
 
-            // 4) Limpia respaldos locales del viaje anterior (conserva licencia y perfil)
-            [
-                'viaje_state',
-                'viaje_gastos',
-                'viaje_participantes',
-                'viaje_ubicaciones',
-                'viaje_ubicacion_pendiente',
-                'viaje_puntos_base',
-                'viajando_respaldo_comprobante'
-            ].forEach((clave) => {
+            if (!viajeDocRef) {
                 try {
-                    localStorage.removeItem(clave);
-                } catch {
-                    // Ignorar errores de storage
-                }
-            });
+                    localStorage.setItem('viaje_solo_nombre', nombreLimpio);
+                    localStorage.setItem('viaje_solo_portada', PORTADA_DEFAULT);
+                    localStorage.setItem('viaje_solo_participantes', JSON.stringify(participantesIniciales));
+                    localStorage.setItem('viaje_solo_gastos', JSON.stringify([]));
+                } catch { }
+            }
 
             alert(
                 esEn
@@ -974,44 +1048,61 @@ export const ViajeProvider = ({ children }) => {
 
     const pagosSugeridos = calcularTransferencias();
 
+    const contextValue = useMemo(() => ({
+        viajeState,
+        gastosList,
+        gastosEliminados,
+        participantes: participantesList,
+        totalGastos,
+        cuotaPorPersona,
+        balanceParticipantes,
+        pagosSugeridos,
+        isConfigOpen,
+        ubicaciones: ubicacionesMap,
+        puntosBase,
+        viajeId,
+        modoSolo,
+        licenciaActiva,
+        gruposRecientes,
+        idioma,
+        cambiarIdioma,
+        conectarAViajeGrupal,
+        activarLicencia,
+        crearViajeGrupal,
+        salirDelViajeGrupal,
+        construirLinkViaje,
+        agregarPuntoBase,
+        eliminarPuntoBase,
+        actualizarUbicacionIntegrante,
+        setIsConfigOpen,
+        guardarConfiguracion,
+        agregarGasto,
+        eliminarGasto,
+        restaurarGasto,
+        agregarParticipante,
+        sincronizarUsuarioEnGrupo,
+        reiniciarViaje
+    }), [
+        viajeState,
+        gastosList,
+        gastosEliminados,
+        participantesList,
+        totalGastos,
+        cuotaPorPersona,
+        balanceParticipantes,
+        pagosSugeridos,
+        isConfigOpen,
+        ubicacionesMap,
+        puntosBase,
+        viajeId,
+        modoSolo,
+        licenciaActiva,
+        gruposRecientes,
+        idioma
+    ]);
+
     return (
-        <ViajeContext.Provider value={{
-            viajeState,
-            gastosList,
-            gastosEliminados,
-            participantes: participantesList,
-            totalGastos,
-            cuotaPorPersona,
-            balanceParticipantes,
-            pagosSugeridos,
-            isConfigOpen,
-            ubicaciones: ubicacionesMap,
-            puntosBase,
-            viajeId,
-            modoSolo,
-            licenciaActiva,
-            gruposRecientes,
-            idioma,
-            cambiarIdioma,
-            conectarAViajeGrupal,
-            activarLicencia,
-            crearViajeGrupal,
-            salirDelViajeGrupal,
-            construirLinkViaje,
-            agregarPuntoBase,
-            eliminarPuntoBase,
-            actualizarUbicacionIntegrante,
-            setIsConfigOpen,
-            guardarConfiguracion,
-            agregarGasto,
-            eliminarGasto,
-            restaurarGasto,
-            agregarParticipante,
-            sincronizarUsuarioEnGrupo,
-            reiniciarViaje,
-
-
-        }}>
+        <ViajeContext.Provider value={contextValue}>
             {children}
         </ViajeContext.Provider>
     );
