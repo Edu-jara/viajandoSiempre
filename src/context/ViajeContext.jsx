@@ -794,14 +794,29 @@ export const ViajeProvider = ({ children }) => {
 
     // Reinicia gastos y participantes en Firestore, manteniendo al usuario actual si ya tiene perfil
     const reiniciarViaje = async (nuevoNombre = 'Nuevo Viaje') => {
+        const esEn = idioma === 'en';
+
+        // 1) Candado de seguridad: si está en un grupo compartido, solo el Organizador con licencia puede reiniciar
+        if (viajeId && !licenciaActiva?.codigo) {
+            alert(
+                esEn
+                    ? 'Only an Organizer with an active license can reset a shared trip.'
+                    : 'Solo un Organizador con licencia activa puede reiniciar un viaje compartido.'
+            );
+            return;
+        }
+
+        // 2) Confirmación bilingüe antes de borrar datos
         const confirmar = window.confirm(
-            '¿Querés reiniciar el viaje? Se limpiarán gastos, participantes, ubicaciones y la póliza del viaje anterior, conservando tu perfil, documento y contacto de emergencia.'
+            esEn
+                ? 'Do you want to reset the trip? Expenses, participants, locations, and previous insurance details will be cleared, while keeping your profile, ID, and emergency contact.'
+                : '¿Querés reiniciar el viaje? Se limpiarán gastos, participantes, ubicaciones y la póliza del viaje anterior, conservando tu perfil, documento y contacto de emergencia.'
         );
         if (!confirmar) return;
 
         const nombreLimpio = (typeof nuevoNombre === 'string' && nuevoNombre.trim())
             ? nuevoNombre.trim()
-            : 'Nuevo Viaje';
+            : (esEn ? 'New Trip' : 'Nuevo Viaje');
 
         const tienePerfil = Boolean(usuarioLocal?.nombre && usuarioLocal.nombre.trim() !== '');
         const usuarioBase = tienePerfil
@@ -830,6 +845,7 @@ export const ViajeProvider = ({ children }) => {
                 localStorage.setItem('viaje_usuario_local', JSON.stringify(usuarioInicial));
             }
 
+            // 3) Solo escribe en Firestore si existe viajeDocRef (en modoSolo se queda local)
             if (viajeDocRef) {
                 await setDoc(viajeDocRef, {
                     nombreViaje: nombreLimpio,
@@ -844,6 +860,7 @@ export const ViajeProvider = ({ children }) => {
                     puntosBase: []
                 });
             }
+
             setNombreViaje(nombreLimpio);
             setPortadaViaje(PORTADA_DEFAULT);
             setGastosList([]);
@@ -852,6 +869,7 @@ export const ViajeProvider = ({ children }) => {
             setUbicacionesMap({});
             setPuntosBase([]);
 
+            // 4) Limpia respaldos locales del viaje anterior (conserva licencia y perfil)
             [
                 'viaje_state',
                 'viaje_gastos',
@@ -868,10 +886,18 @@ export const ViajeProvider = ({ children }) => {
                 }
             });
 
-            alert('Viaje reiniciado. Ya pueden cargar los datos del nuevo viaje.');
+            alert(
+                esEn
+                    ? 'Trip reset. You can now enter the details for the new trip.'
+                    : 'Viaje reiniciado. Ya pueden cargar los datos del nuevo viaje.'
+            );
         } catch (error) {
             console.error('Error al reiniciar el viaje:', error);
-            alert('No se pudo reiniciar el viaje. Revisá la conexión a internet.');
+            alert(
+                esEn
+                    ? 'Could not reset the trip. Check your internet connection.'
+                    : 'No se pudo reiniciar el viaje. Revisá la conexión a internet.'
+            );
         }
     };
 

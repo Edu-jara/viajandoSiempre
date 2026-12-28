@@ -469,11 +469,32 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState: viajeStateProp, onGua
 
     const handleCrearGrupo = async (e) => {
         e.preventDefault();
+
+        // 1) Si este dispositivo no tiene licencia activa, no llama a Firestore:
+        //    muestra el aviso y lleva el foco directo al input de licencia.
+        if (!licenciaActiva?.codigo) {
+            setEstadoGrupo({
+                ok: false,
+                mensaje: t(
+                    'Necesitás activar una licencia de Organizador para crear un grupo.',
+                    'You need to activate an Organizer license to create a group.'
+                )
+            });
+
+            const inputLicencia = document.getElementById('codigo-licencia-input');
+            if (inputLicencia) {
+                inputLicencia.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                inputLicencia.focus();
+            }
+            return;
+        }
+
         const nombreLimpio = nombreNuevoGrupo.trim() || formData?.nombreViaje?.trim() || 'Viaje Grupal';
 
         setCreandoGrupo(true);
         setEstadoGrupo(null);
         const res = await crearViajeGrupal(nombreLimpio);
+
         if (res?.ok) {
             setNombreNuevoGrupo('');
             setEstadoGrupo({
@@ -518,6 +539,8 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState: viajeStateProp, onGua
         );
         window.open(`https://wa.me/?text=${encodeURIComponent(texto)}`, '_blank', 'noopener,noreferrer');
     };
+
+    const esOrganizador = Boolean(licenciaActiva?.codigo);
 
     return (
         <div className="fixed inset-0 z-[99999] flex items-end sm:items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md transition-opacity">
@@ -1030,39 +1053,39 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState: viajeStateProp, onGua
                                     {t('Modo personal', 'Personal mode')}
                                 </button>
                             )}
-
-                            {modoSolo && gruposRecientes.length > 0 && (
-                                <div className="pt-2 border-t border-zinc-800/80 space-y-2">
-                                    <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                                        {t('Tus viajes grupales recientes', 'Recent Group Trips')}
-                                    </p>
-                                    <div className="space-y-1.5">
-                                        {gruposRecientes.map((grupo) => (
-                                            <div
-                                                key={grupo.id}
-                                                className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800"
-                                            >
-                                                <div className="min-w-0">
-                                                    <p className="text-xs font-semibold text-zinc-100 truncate">
-                                                        {grupo.nombre}
-                                                    </p>
-                                                    <p className="text-[10px] text-zinc-500 truncate">
-                                                        ID: {grupo.id}
-                                                    </p>
-                                                </div>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => conectarAViajeGrupal(grupo.id)}
-                                                    className="shrink-0 px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-xs font-semibold cursor-pointer"
-                                                >
-                                                    {t('Volver a entrar', 'Rejoin')}
-                                                </button>
-                                            </div>
-                                        ))}
-                                    </div>
-                                </div>
-                            )}
                         </div>
+
+                        {modoSolo && gruposRecientes.length > 0 && (
+                            <div className="pt-2 border-t border-zinc-800/80 space-y-2">
+                                <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                                    {t('Tus viajes grupales recientes', 'Recent Group Trips')}
+                                </p>
+                                <div className="space-y-1.5">
+                                    {gruposRecientes.map((grupo) => (
+                                        <div
+                                            key={grupo.id}
+                                            className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800"
+                                        >
+                                            <div className="min-w-0">
+                                                <p className="text-xs font-semibold text-zinc-100 truncate">
+                                                    {grupo.nombre}
+                                                </p>
+                                                <p className="text-[10px] text-zinc-500 truncate">
+                                                    ID: {grupo.id}
+                                                </p>
+                                            </div>
+                                            <button
+                                                type="button"
+                                                onClick={() => conectarAViajeGrupal(grupo.id)}
+                                                className="shrink-0 px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-xs font-semibold cursor-pointer"
+                                            >
+                                                {t('Volver a entrar', 'Rejoin')}
+                                            </button>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
 
                         {!modoSolo && linkInvitacion && (
                             <div className="bg-zinc-900/90 border border-zinc-800 rounded-xl p-3 space-y-2.5">
@@ -1103,6 +1126,17 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState: viajeStateProp, onGua
                                 >
                                     {t('Licencia de dispositivo:', 'Device license:')}
                                 </label>
+
+                                {/* Badge visual: te deja ver en 1 segundo en qué celular/compu activaste el código */}
+                                {licenciaActiva?.codigo ? (
+                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-500/15 border border-emerald-500/40 text-emerald-300">
+                                        👑 {t('Organizador', 'Organizer')} · {licenciaActiva.codigo.slice(0, 6)}
+                                    </span>
+                                ) : (
+                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-zinc-800 border border-zinc-700 text-zinc-400">
+                                        {t('Invitado', 'Guest')}
+                                    </span>
+                                )}
                             </div>
 
                             {!licenciaActiva?.codigo && (
@@ -1196,12 +1230,20 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState: viajeStateProp, onGua
                         </div>
 
                         <div className="border-t border-zinc-800/80 pt-3 space-y-2">
-                            <label
-                                htmlFor="nombre-nuevo-grupo-input"
-                                className="block text-[11px] font-bold text-zinc-400 uppercase tracking-wider"
-                            >
-                                {t('Crear nuevo viaje grupal', 'Create New Group Trip')}
-                            </label>
+                            <div className="flex items-center justify-between gap-2">
+                                <label
+                                    htmlFor="nombre-nuevo-grupo-input"
+                                    className="block text-[11px] font-bold text-zinc-400 uppercase tracking-wider"
+                                >
+                                    {t('Crear nuevo viaje grupal', 'Create New Group Trip')}
+                                </label>
+
+                                {!esOrganizador && (
+                                    <span className="text-[10px] font-semibold text-amber-400/90">
+                                        {t('Requiere licencia', 'License required')}
+                                    </span>
+                                )}
+                            </div>
 
                             <form onSubmit={handleCrearGrupo} className="flex gap-2">
                                 <input
@@ -1210,16 +1252,36 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState: viajeStateProp, onGua
                                     value={nombreNuevoGrupo}
                                     onChange={(e) => setNombreNuevoGrupo(e.target.value)}
                                     placeholder={t('Nombre del viaje grupal', 'Group trip name')}
-                                    className="flex-1 px-3 py-2 bg-zinc-900 border border-zinc-800 rounded-xl text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-amber-400"
+                                    disabled={!esOrganizador || creandoGrupo}
+                                    className="flex-1 px-3 py-2 bg-zinc-900 border border-zinc-800 rounded-xl text-xs text-white placeholder:text-zinc-500 disabled:opacity-50 focus:outline-none focus:border-amber-400"
                                 />
                                 <button
                                     type="submit"
-                                    disabled={creandoGrupo}
-                                    className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-zinc-950 text-xs font-bold cursor-pointer"
+                                    disabled={!esOrganizador || creandoGrupo}
+                                    title={
+                                        !esOrganizador
+                                            ? t('Activá tu licencia arriba para crear grupos', 'Activate your license above to create groups')
+                                            : undefined
+                                    }
+                                    className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 disabled:cursor-not-allowed text-zinc-950 text-xs font-bold cursor-pointer"
                                 >
                                     {creandoGrupo ? t('Creando...', 'Creating...') : t('Crear grupo', 'Create Group')}
                                 </button>
                             </form>
+
+                            {!esOrganizador && (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        const inputLicencia = document.getElementById('codigo-licencia-input');
+                                        inputLicencia?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                                        inputLicencia?.focus();
+                                    }}
+                                    className="text-[11px] text-amber-300 hover:underline cursor-pointer"
+                                >
+                                    {t('Ingresar código de licencia para habilitar', 'Enter license code to enable')}
+                                </button>
+                            )}
 
                             {estadoGrupo && (
                                 <p className={`text-xs ${estadoGrupo.ok ? 'text-emerald-400' : 'text-rose-400'}`}>
@@ -1272,40 +1334,53 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState: viajeStateProp, onGua
                         </div>
                     )}
 
-
                     {/* SECCIÓN 4: REINICIAR / NUEVO VIAJE */}
-                    <div className="bg-red-950/20 border border-red-900/40 rounded-2xl p-4 sm:p-5 space-y-3">
-                        <div className="flex items-center gap-2 pb-2 border-b border-red-900/30">
-                            <RotateCcw className="w-4 h-4 text-red-400" />
-                            <h3 className="text-xs font-extrabold text-red-400 uppercase tracking-widest">
-                                {t('4. Reiniciar o Empezar Otro Viaje', '4. Reset or Start Another Trip')}
-                            </h3>
+                    {esOrganizador ? (
+                        <div className="bg-red-950/20 border border-red-900/40 rounded-2xl p-4 sm:p-5 space-y-3">
+                            <div className="flex items-center gap-2 pb-2 border-b border-red-900/30">
+                                <RotateCcw className="w-4 h-4 text-red-400" />
+                                <h3 className="text-xs font-extrabold text-red-400 uppercase tracking-widest">
+                                    {t('4. Reiniciar o Empezar Otro Viaje', '4. Reset or Start Another Trip')}
+                                </h3>
+                            </div>
+
+                            <p className="text-[11px] text-zinc-400 leading-relaxed">
+                                {t(
+                                    'Limpia gastos, integrantes, ubicaciones y datos de la póliza anterior para arrancar un nuevo viaje, conservando tu documento y contacto de emergencia si ya los cargaste.',
+                                    'Clears expenses, members, locations, and previous insurance details to start a new trip, while keeping your ID and emergency contact if already saved.'
+                                )}
+                            </p>
+
+                            <input
+                                type="text"
+                                value={nombreNuevoViaje}
+                                onChange={(e) => setNombreNuevoViaje(e.target.value)}
+                                placeholder={t('Nombre del próximo viaje (opcional)', 'Next trip name (optional)')}
+                                className="w-full px-3.5 py-2.5 bg-zinc-900 border border-zinc-800 rounded-xl text-white text-xs font-medium focus:outline-none focus:border-red-500"
+                            />
+
+                            <button
+                                type="button"
+                                onClick={handleReiniciarClick}
+                                disabled={subiendoFoto}
+                                className="w-full py-3 bg-red-500/15 hover:bg-red-500/25 disabled:opacity-50 border border-red-500/40 text-red-300 font-black text-xs uppercase tracking-wider rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer"
+                            >
+                                <RotateCcw className="w-4 h-4" /> {t('Reiniciar Viaje Compartido', 'Reset Shared Trip')}
+                            </button>
                         </div>
-
-                        <p className="text-[11px] text-zinc-400 leading-relaxed">
-                            {t(
-                                'Limpia gastos, integrantes y datos de la póliza anterior para arrancar un nuevo viaje, conservando tu documento y contacto de emergencia si ya los cargaste.',
-                                'Clears expenses, members, locations, and previous insurance details to start a new trip, while keeping your ID and emergency contact if already saved.'
-                            )}
-                        </p>
-
-                        <input
-                            type="text"
-                            value={nombreNuevoViaje}
-                            onChange={(e) => setNombreNuevoViaje(e.target.value)}
-                            placeholder={t('Nombre del próximo viaje (opcional)', 'Next trip name (optional)')}
-                            className="w-full px-3.5 py-2.5 bg-zinc-900 border border-zinc-800 rounded-xl text-white text-xs font-medium focus:outline-none focus:border-red-500"
-                        />
-
-                        <button
-                            type="button"
-                            onClick={handleReiniciarClick}
-                            disabled={subiendoFoto}
-                            className="w-full py-3 bg-red-500/15 hover:bg-red-500/25 disabled:opacity-50 border border-red-500/40 text-red-300 font-black text-xs uppercase tracking-wider rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer"
-                        >
-                            <RotateCcw className="w-4 h-4" /> {t('Reiniciar Viaje Compartido', 'Reset Shared Trip')}
-                        </button>
-                    </div>
+                    ) : (
+                        <div className="bg-zinc-950/50 border border-zinc-800/70 rounded-2xl p-4 text-center space-y-1">
+                            <p className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider">
+                                {t('Reinicio de viaje grupal bloqueado', 'Group trip reset locked')}
+                            </p>
+                            <p className="text-[11px] text-zinc-500">
+                                {t(
+                                    'Solo el Organizador con licencia activa puede reiniciar el viaje compartido.',
+                                    'Only an Organizer with an active license can reset the shared trip.'
+                                )}
+                            </p>
+                        </div>
+                    )}
                 </div>
             </div>
         </div>

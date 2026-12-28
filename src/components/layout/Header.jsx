@@ -31,7 +31,7 @@ const Header = ({
                     <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-zinc-950/70 backdrop-blur-md border border-amber-500/30 shadow-lg">
                         <Compass className="w-3.5 h-3.5 text-amber-400" />
                         <span className="text-[10px] uppercase tracking-widest text-amber-300 font-black">
-                            VIAJANDO SIEMPRE
+                            EnRuta
                         </span>
                     </div>
 
