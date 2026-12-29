@@ -542,6 +542,11 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState: viajeStateProp, onGua
     };
 
     const esOrganizador = Boolean(licenciaActiva?.codigo);
+    const tieneSeguroCargado = Boolean(
+        formData?.usuario?.asistencia?.aseguradora?.trim() ||
+        formData?.usuario?.asistencia?.numeroPoliza?.trim() ||
+        formData?.usuario?.asistencia?.contactoEmergenciaTelefono?.trim()
+    );
 
     return (
         <div className="fixed inset-0 z-[99999] flex items-end sm:items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md transition-opacity">
@@ -825,7 +830,7 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState: viajeStateProp, onGua
                                 <button
                                     type="button"
                                     onClick={() => setMostrarSeguroEnPerfil((prev) => !prev)}
-                                    className="w-full flex items-center justify-between px-3.5 py-2.5 bg-zinc-900 hover:bg-zinc-800/90 border border-zinc-800 rounded-xl text-left transition-all cursor-pointer"
+                                    className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 bg-zinc-900 hover:bg-zinc-800/90 border border-zinc-800 rounded-xl text-left transition-all cursor-pointer"
                                 >
                                     <div>
                                         <p className="text-xs font-bold text-amber-400">
@@ -837,8 +842,18 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState: viajeStateProp, onGua
                                                 : t('Respaldo personal — Solo visible para vos', 'Personal backup — Only visible to you')}
                                         </p>
                                     </div>
-                                    <span className="text-[11px] font-bold text-zinc-300">
-                                        {mostrarSeguroEnPerfil ? t('Ocultar', 'Hide') : t('Configurar', 'Set up')}
+                                    <span
+                                        className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-bold transition-colors border ${mostrarSeguroEnPerfil
+                                            ? 'bg-zinc-950 border-zinc-700 text-zinc-200'
+                                            : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                                            }`}
+                                    >
+                                        {mostrarSeguroEnPerfil
+                                            ? t('Cerrar', 'Close')
+                                            : tieneSeguroCargado
+                                                ? t('Editar datos', 'Edit details')
+                                                : t('Cargar datos', 'Add details')
+                                        }
                                     </span>
                                 </button>
 
@@ -931,105 +946,163 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState: viajeStateProp, onGua
                                                 />
                                             </div>
                                         </div>
+                                        <div className="flex justify-end pt-1">
+                                            <button
+                                                type="button"
+                                                onClick={() => setMostrarSeguroEnPerfil(false)}
+                                                className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-bold transition-colors"
+                                            >
+                                                {t('Listo', 'Done')}
+                                            </button>
+                                        </div>
                                     </div>
                                 )}
-                                <div className="flex flex-col gap-2 pt-1">
-                                    <div className="flex flex-wrap items-center gap-2">
-                                        <button
-                                            type="button"
-                                            onClick={() => fileInputComprobanteRef.current?.click()}
-                                            disabled={subiendoFoto}
-                                            className="px-3 py-2 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 text-amber-300 text-xs font-bold rounded-xl transition-colors cursor-pointer"
-                                        >
-                                            {formData?.usuario?.asistencia?.comprobanteUrl
-                                                ? t('Cambiar comprobante', 'Change receipt')
-                                                : t('Subir foto comprobante', 'Upload receipt photo')}
-                                        </button>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                                    {/* 1. TARJETA: COMPROBANTE / PÓLIZA */}
+                                    <div
+                                        className={`rounded-2xl border p-3 transition-colors ${srcComprobantePreview
+                                            ? 'bg-zinc-900/90 border-amber-500/35'
+                                            : 'bg-zinc-950/60 border-dashed border-zinc-700 hover:border-amber-500/50'
+                                            }`}
+                                    >
+                                        <div className="flex items-center justify-between mb-2">
+                                            <span className="text-[11px] font-bold uppercase tracking-wider text-amber-400">
+                                                {t('Comprobante / Póliza', 'Receipt / Policy')}
+                                            </span>
+                                            {srcComprobantePreview && (
+                                                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300">
+                                                    {t('✓ Listo', '✓ Ready')}
+                                                </span>
+                                            )}
+                                        </div>
 
-                                        {srcComprobantePreview && (
+                                        {srcComprobantePreview ? (
+                                            <div className="space-y-2.5">
+                                                <div className="flex items-center gap-3">
+                                                    <img
+                                                        src={srcComprobantePreview}
+                                                        alt="Miniatura comprobante de asistencia"
+                                                        onError={(e) => {
+                                                            if (respaldoComprobante && e.currentTarget.src !== respaldoComprobante) {
+                                                                e.currentTarget.src = respaldoComprobante;
+                                                            }
+                                                        }}
+                                                        className="w-12 h-12 rounded-lg object-cover border border-zinc-700 bg-zinc-950 shrink-0"
+                                                    />
+                                                    <p className="text-[11px] text-zinc-400 leading-snug">
+                                                        {t('Guardado con respaldo local', 'Saved with local backup')}
+                                                    </p>
+                                                </div>
+
+                                                <div className="grid grid-cols-2 gap-2">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => fileInputComprobanteRef.current?.click()}
+                                                        disabled={subiendoFoto}
+                                                        className="px-2.5 py-2 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 text-amber-300 text-xs font-bold rounded-xl transition-colors cursor-pointer"
+                                                    >
+                                                        {t('Cambiar', 'Change')}
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        disabled={subiendoFoto}
+                                                        onClick={handleQuitarComprobante}
+                                                        className="px-2.5 py-2 bg-red-950/40 hover:bg-red-900/50 disabled:opacity-50 border border-red-500/30 text-red-300 text-xs font-bold rounded-xl transition-colors cursor-pointer"
+                                                    >
+                                                        {t('Quitar', 'Remove')}
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        ) : (
                                             <button
                                                 type="button"
+                                                onClick={() => fileInputComprobanteRef.current?.click()}
                                                 disabled={subiendoFoto}
-                                                onClick={handleQuitarComprobante}
-                                                className="px-3 py-2 bg-red-950/40 hover:bg-red-900/50 disabled:opacity-50 border border-red-500/30 text-red-300 text-xs font-bold rounded-xl transition-colors cursor-pointer"
+                                                className="w-full py-4 px-3 rounded-xl bg-zinc-900/60 hover:bg-zinc-900 disabled:opacity-50 text-center transition-colors cursor-pointer"
                                             >
-                                                {t('Quitar comprobante', 'Remove receipt')}
+                                                <p className="text-xs font-bold text-amber-300">
+                                                    {t('Subir foto', 'Upload photo')}
+                                                </p>
+                                                <p className="text-[10px] text-zinc-500 mt-0.5">
+                                                    {t('Voucher o póliza del seguro', 'Insurance voucher or policy')}
+                                                </p>
                                             </button>
                                         )}
                                     </div>
 
-                                    {srcComprobantePreview && (
-                                        <div className="flex items-center gap-3 p-2.5 bg-zinc-900/90 border border-amber-500/30 rounded-xl">
-                                            <img
-                                                src={srcComprobantePreview}
-                                                alt="Miniatura comprobante de asistencia"
-                                                onError={(e) => {
-                                                    if (respaldoComprobante && e.currentTarget.src !== respaldoComprobante) {
-                                                        e.currentTarget.src = respaldoComprobante;
-                                                    }
-                                                }}
-                                                className="w-12 h-12 rounded-lg object-cover border border-zinc-700 bg-zinc-950 shrink-0"
-                                            />
-                                            <div className="min-w-0 flex-1">
-                                                <p className="text-[11px] font-bold text-amber-300 truncate">
-                                                    {t('✓ Comprobante listo', '✓ Receipt ready')}
-                                                </p>
-                                                <p className="text-[10px] text-zinc-400 truncate">
-                                                    {t('Guardado con respaldo local', 'Saved with local backup')}
-                                                </p>
-                                            </div>
+                                    {/* 2. TARJETA: PASAPORTE / DNI */}
+                                    <div
+                                        className={`rounded-2xl border p-3 transition-colors ${srcDocumentoPreview
+                                            ? 'bg-zinc-900/90 border-emerald-500/35'
+                                            : 'bg-zinc-950/60 border-dashed border-zinc-700 hover:border-emerald-500/50'
+                                            }`}
+                                    >
+                                        <div className="flex items-center justify-between mb-2">
+                                            <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-400">
+                                                {t('Pasaporte / DNI', 'Passport / ID')}
+                                            </span>
+                                            {srcDocumentoPreview && (
+                                                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300">
+                                                    {t('✓ Listo', '✓ Ready')}
+                                                </span>
+                                            )}
                                         </div>
-                                    )}
 
-                                    <div className="flex flex-wrap items-center gap-2">
-                                        <button
-                                            type="button"
-                                            onClick={() => fileInputDocumentoRef.current?.click()}
-                                            disabled={subiendoFoto}
-                                            className="px-3 py-2 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 text-emerald-300 text-xs font-bold rounded-xl transition-colors cursor-pointer"
-                                        >
-                                            {formData?.usuario?.asistencia?.documentoUrl
-                                                ? t('Cambiar pasaporte/DNI', 'Change passport/ID')
-                                                : t('Subir foto pasaporte/DNI', 'Upload passport/ID photo')}
-                                        </button>
+                                        {srcDocumentoPreview ? (
+                                            <div className="space-y-2.5">
+                                                <div className="flex items-center gap-3">
+                                                    <img
+                                                        src={srcDocumentoPreview}
+                                                        alt="Miniatura pasaporte o DNI"
+                                                        onError={(e) => {
+                                                            if (respaldoDocumento && e.currentTarget.src !== respaldoDocumento) {
+                                                                e.currentTarget.src = respaldoDocumento;
+                                                            }
+                                                        }}
+                                                        className="w-12 h-12 rounded-lg object-cover border border-zinc-700 bg-zinc-950 shrink-0"
+                                                    />
+                                                    <p className="text-[11px] text-zinc-400 leading-snug">
+                                                        {t('Guardado con respaldo local', 'Saved with local backup')}
+                                                    </p>
+                                                </div>
 
-                                        {srcDocumentoPreview && (
+                                                <div className="grid grid-cols-2 gap-2">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => fileInputDocumentoRef.current?.click()}
+                                                        disabled={subiendoFoto}
+                                                        className="px-2.5 py-2 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 text-emerald-300 text-xs font-bold rounded-xl transition-colors cursor-pointer"
+                                                    >
+                                                        {t('Cambiar', 'Change')}
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        disabled={subiendoFoto}
+                                                        onClick={handleQuitarDocumento}
+                                                        className="px-2.5 py-2 bg-red-950/40 hover:bg-red-900/50 disabled:opacity-50 border border-red-500/30 text-red-300 text-xs font-bold rounded-xl transition-colors cursor-pointer"
+                                                    >
+                                                        {t('Quitar', 'Remove')}
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        ) : (
                                             <button
                                                 type="button"
+                                                onClick={() => fileInputDocumentoRef.current?.click()}
                                                 disabled={subiendoFoto}
-                                                onClick={handleQuitarDocumento}
-                                                className="px-3 py-2 bg-red-950/40 hover:bg-red-900/50 disabled:opacity-50 border border-red-500/30 text-red-300 text-xs font-bold rounded-xl transition-colors cursor-pointer"
+                                                className="w-full py-4 px-3 rounded-xl bg-zinc-900/60 hover:bg-zinc-900 disabled:opacity-50 text-center transition-colors cursor-pointer"
                                             >
-                                                {t('Quitar pasaporte/DNI', 'Remove passport/ID')}
+                                                <p className="text-xs font-bold text-emerald-300">
+                                                    {t('Subir foto', 'Upload photo')}
+                                                </p>
+                                                <p className="text-[10px] text-zinc-500 mt-0.5">
+                                                    {t('Frente del pasaporte o DNI', 'Passport or ID front')}
+                                                </p>
                                             </button>
                                         )}
                                     </div>
-
-                                    {srcDocumentoPreview && (
-                                        <div className="flex items-center gap-3 p-2.5 bg-zinc-900/90 border border-emerald-500/30 rounded-xl">
-                                            <img
-                                                src={srcDocumentoPreview}
-                                                alt="Miniatura pasaporte o DNI"
-                                                onError={(e) => {
-                                                    if (respaldoDocumento && e.currentTarget.src !== respaldoDocumento) {
-                                                        e.currentTarget.src = respaldoDocumento;
-                                                    }
-                                                }}
-                                                className="w-12 h-12 rounded-lg object-cover border border-zinc-700 bg-zinc-950 shrink-0"
-                                            />
-                                            <div className="min-w-0 flex-1">
-                                                <p className="text-[11px] font-bold text-emerald-300 truncate">
-                                                    {t('✓ Pasaporte / DNI listo', '✓ Passport / ID ready')}
-                                                </p>
-                                                <p className="text-[10px] text-zinc-400 truncate">
-                                                    {t('Guardado con respaldo local', 'Saved with local backup')}
-                                                </p>
-                                            </div>
-                                        </div>
-                                    )}
                                 </div>
                             </div>
-
 
                             {/* BOTÓN GUARDAR PRINCIPAL */}
                             <div>
