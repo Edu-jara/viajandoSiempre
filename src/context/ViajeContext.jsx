@@ -290,7 +290,7 @@ export const ViajeProvider = ({ children }) => {
 
         const payloadInicial = {
             nombreViaje: nombreLimpio,
-            portadaViaje: portadaViaje || PORTADA_DEFAULT,
+            portadaViaje: '',
             monedaDestino: monedaDestino || 'ARS',
             monedaOrigen: monedaOrigen || 'USD',
             cotizacion: normalizarCotizacion(cotizacion, monedaDestino, monedaOrigen),
@@ -313,6 +313,7 @@ export const ViajeProvider = ({ children }) => {
 
             setViajeId(nuevoId);
             setNombreViaje(nombreLimpio);
+            setPortadaViaje('');
             setGastosList([]);
             setGastosEliminados([]);
             setParticipantesList(participantesIniciales);
@@ -998,7 +999,7 @@ export const ViajeProvider = ({ children }) => {
                 if (viajeDocRef) {
                     await setDoc(viajeDocRef, {
                         nombreViaje: nombreLimpio,
-                        portadaViaje: PORTADA_DEFAULT,
+                        portadaViaje: "",
                         monedaDestino,
                         monedaOrigen,
                         cotizacion,

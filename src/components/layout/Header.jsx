@@ -7,6 +7,7 @@ const Header = ({
     isOnline = true,
     onAbrirConfiguracion
 }) => {
+    const tienePortada = Boolean(portadaViaje?.trim());
     return (
         <header
             className="w-full px-4 pb-2"
@@ -14,10 +15,13 @@ const Header = ({
                 paddingTop: 'calc(env(safe-area-inset-top, 0px) + 16px)'
             }}
         >
-            <div 
+            
+            <div
                 className="relative w-full h-[180px] rounded-3xl overflow-hidden shadow-2xl flex flex-col justify-between p-4 bg-zinc-900 transition-all duration-300"
-                style={{ 
-                    backgroundImage: portadaViaje ? `url("${portadaViaje}")` : undefined,
+                style={{
+                    backgroundImage: tienePortada
+                        ? `url("${portadaViaje}")`
+                        : 'linear-gradient(135deg, #0c4a6e 0%, #0f172a 55%, #09090b 100%)',
                     backgroundSize: 'cover',
                     backgroundPosition: 'center',
                     backgroundRepeat: 'no-repeat'
