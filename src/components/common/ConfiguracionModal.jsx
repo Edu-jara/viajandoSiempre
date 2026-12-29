@@ -67,6 +67,7 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState: viajeStateProp, onGua
         construirLinkViaje,
         gruposRecientes = [],
         conectarAViajeGrupal,
+        quitarGrupoReciente,
         idioma = 'es',
         cambiarIdioma
     } = useViaje();
@@ -1068,11 +1069,38 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState: viajeStateProp, onGua
                         </div>
 
                         {modoSolo && gruposRecientes.length > 0 && (
-                            <div className="pt-2 border-t border-zinc-800/80 space-y-2">
-                                <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                                    {t('Tus viajes grupales recientes', 'Recent Group Trips')}
-                                </p>
-                                <div className="space-y-1.5">
+                            <details className="pt-2 border-t border-zinc-800/80 group">
+                                <summary className="list-none flex items-center justify-between cursor-pointer select-none">
+                                    <div>
+                                        <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                                            {t('Historial de grupos recientes', 'Recent Group History')} ({gruposRecientes.length})
+                                        </p>
+                                        <p className="text-[10px] text-zinc-500">
+                                            {t(
+                                                'Accesos rápidos en la nube (no forman parte de tu viaje personal).',
+                                                'Cloud shortcuts (separate from your personal trip).'
+                                            )}
+                                        </p>
+                                    </div>
+                                    <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-500/40 bg-sky-500/15 px-3 py-1 text-[11px] font-semibold text-sky-200 transition-colors group-hover:border-sky-400/70 group-hover:bg-sky-500/25 group-hover:text-white">
+                                        <span className="group-open:hidden">{t('Ver lista', 'Show list')}</span>
+                                        <span className="hidden group-open:inline">{t('Ocultar', 'Hide')}</span>
+                                        <svg
+                                            className="h-3.5 w-3.5 text-sky-300 transition-transform duration-200 group-open:rotate-180"
+                                            viewBox="0 0 20 20"
+                                            fill="currentColor"
+                                            aria-hidden="true"
+                                        >
+                                            <path
+                                                fillRule="evenodd"
+                                                d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z"
+                                                clipRule="evenodd"
+                                            />
+                                        </svg>
+                                    </span>
+                                </summary>
+
+                                <div className="mt-2 space-y-1.5">
                                     {gruposRecientes.map((grupo) => (
                                         <div
                                             key={grupo.id}
@@ -1086,17 +1114,26 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState: viajeStateProp, onGua
                                                     ID: {grupo.id}
                                                 </p>
                                             </div>
-                                            <button
-                                                type="button"
-                                                onClick={() => conectarAViajeGrupal(grupo.id)}
-                                                className="shrink-0 px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-xs font-semibold cursor-pointer"
-                                            >
-                                                {t('Volver a entrar', 'Rejoin')}
-                                            </button>
+                                            <div className="flex items-center gap-1.5 shrink-0">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => conectarAViajeGrupal(grupo.id)}
+                                                    className="px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-xs font-semibold cursor-pointer"
+                                                >
+                                                    {t('Volver a entrar', 'Rejoin')}
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => quitarGrupoReciente?.(grupo.id)}
+                                                    className="px-2 py-1.5 rounded-lg bg-zinc-800 hover:bg-red-950/60 text-zinc-400 hover:text-red-300 text-xs font-semibold cursor-pointer"
+                                                >
+                                                    {t('Quitar', 'Remove')}
+                                                </button>
+                                            </div>
                                         </div>
                                     ))}
                                 </div>
-                            </div>
+                            </details>
                         )}
 
                         {!modoSolo && linkInvitacion && (
@@ -1347,20 +1384,27 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState: viajeStateProp, onGua
                     )}
 
                     {/* SECCIÓN 4: REINICIAR / NUEVO VIAJE */}
-                    {esOrganizador ? (
+                    {modoSolo || esOrganizador ? (
                         <div className="bg-red-950/20 border border-red-900/40 rounded-2xl p-4 sm:p-5 space-y-3">
                             <div className="flex items-center gap-2 pb-2 border-b border-red-900/30">
                                 <RotateCcw className="w-4 h-4 text-red-400" />
                                 <h3 className="text-xs font-extrabold text-red-400 uppercase tracking-widest">
-                                    {t('4. Reiniciar o Empezar Otro Viaje', '4. Reset or Start Another Trip')}
+                                    {modoSolo
+                                        ? t('4. Limpiar Viaje Personal', '4. Clear Personal Trip')
+                                        : t('4. Reiniciar o Empezar Otro Viaje', '4. Reset or Start Another Trip')}
                                 </h3>
                             </div>
 
                             <p className="text-[11px] text-zinc-400 leading-relaxed">
-                                {t(
-                                    'Limpia gastos, integrantes, ubicaciones y datos de la póliza anterior para arrancar un nuevo viaje, conservando tu documento y contacto de emergencia si ya los cargaste.',
-                                    'Clears expenses, members, locations, and previous insurance details to start a new trip, while keeping your ID and emergency contact if already saved.'
-                                )}
+                                {modoSolo
+                                    ? t(
+                                        'Limpia gastos, integrantes y ubicaciones guardadas en este dispositivo para empezar otro viaje personal, conservando tu perfil, documento y contacto de emergencia.',
+                                        'Clears expenses, members, and locations stored on this device to start another personal trip, keeping your profile, ID, and emergency contact.'
+                                    )
+                                    : t(
+                                        'Limpia gastos, integrantes, ubicaciones y datos de la póliza anterior para arrancar un nuevo viaje, conservando tu documento y contacto de emergencia si ya los cargaste.',
+                                        'Clears expenses, members, locations, and previous insurance details to start a new trip, while keeping your ID and emergency contact if already saved.'
+                                    )}
                             </p>
 
                             <input
@@ -1377,7 +1421,10 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState: viajeStateProp, onGua
                                 disabled={subiendoFoto}
                                 className="w-full py-3 bg-red-500/15 hover:bg-red-500/25 disabled:opacity-50 border border-red-500/40 text-red-300 font-black text-xs uppercase tracking-wider rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer"
                             >
-                                <RotateCcw className="w-4 h-4" /> {t('Reiniciar Viaje Compartido', 'Reset Shared Trip')}
+                                <RotateCcw className="w-4 h-4" />{' '}
+                                {modoSolo
+                                    ? t('Limpiar Viaje Personal', 'Clear Personal Trip')
+                                    : t('Reiniciar Viaje Compartido', 'Reset Shared Trip')}
                             </button>
                         </div>
                     ) : (
