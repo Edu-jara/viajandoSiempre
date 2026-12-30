@@ -1249,16 +1249,20 @@ const ConfiguracionModal = ({ isOpen, onClose, viajeState: viajeStateProp, onGua
                                     {t('Licencia de dispositivo:', 'Device license:')}
                                 </label>
 
-                                {/* Badge visual: te deja ver en 1 segundo en qué celular/compu activaste el código */}
-                                {licenciaActiva?.codigo ? (
-                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-500/15 border border-emerald-500/40 text-emerald-300">
-                                        👑 {t('Organizador', 'Organizer')} · {licenciaActiva.codigo.slice(0, 6)}
-                                    </span>
-                                ) : (
-                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-zinc-800 border border-zinc-700 text-zinc-400">
-                                        {t('Invitado', 'Guest')}
-                                    </span>
-                                )}
+                                <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                                    {/* Badge visual: te deja ver en 1 segundo en qué celular/compu activaste el código */}
+                                    {licenciaActiva?.codigo ? (
+                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wide sm:tracking-wider whitespace-nowrap shrink-0 bg-emerald-500/15 border border-emerald-500/40 text-emerald-300">
+                                            <span aria-hidden="true">👑</span>
+                                            <span>{t('Organizador', 'Organizer')}</span>
+                                            <span className="hidden sm:inline">· {licenciaActiva.codigo.slice(0, 6)}</span>
+                                        </span>
+                                    ) : (
+                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide sm:tracking-wider whitespace-nowrap shrink-0 bg-zinc-800 border border-zinc-700 text-zinc-400">
+                                            {t('Invitado', 'Guest')}
+                                        </span>
+                                    )}
+                                </div>
                             </div>
 
                             {!licenciaActiva?.codigo && (

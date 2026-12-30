@@ -246,7 +246,11 @@ const GastosYBalancesSection = () => {
 
                     {participantes.length === 0 && (
                         <p className="text-xs text-zinc-500 italic px-2">
-                            Aún no hay participantes en el grupo. ¡Sumá amigos en la configuración!
+                            {t(
+                                'Aún no hay participantes en el grupo. ¡Sumá amigos en la configuración!',
+                                'No participants in the group yet. Add friends in settings!',
+                                'Ainda não há participantes no grupo. Adicione amigos nas configurações!'
+                            )}
                         </p>
                     )}
                 </div>
@@ -262,7 +266,11 @@ const GastosYBalancesSection = () => {
                 <div className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-4 flex items-center justify-between shadow-lg">
                     <div>
                         <p className="text-[10px] font-extrabold text-zinc-400 uppercase tracking-widest">
-                            Gasto Total del Grupo
+                            {t(
+                                'Gasto Total del Grupo',
+                                'Total Group Spending',
+                                'Gasto Total do Grupo'
+                            )}
                         </p>
                         <h4 className="text-lg font-black text-amber-400 mt-1">
                             {simboloDestino}{formatearNumero(totalGastado)}{' '}
@@ -282,7 +290,11 @@ const GastosYBalancesSection = () => {
                 <div className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-4 flex items-center justify-between shadow-lg">
                     <div>
                         <p className="text-[10px] font-extrabold text-zinc-400 uppercase tracking-widest">
-                            Promedio por Persona
+                            {t(
+                                'Promedio por Persona',
+                                'Average per Person',
+                                'Média por Pessoa'
+                            )}
                         </p>
                         <h4 className="text-lg font-black text-emerald-400 mt-1">
                             {simboloDestino}{formatearNumero(totalPorPersona)}{' '}
@@ -309,18 +321,26 @@ const GastosYBalancesSection = () => {
                     <div className="flex items-center gap-2">
                         <Receipt className="w-4 h-4 text-emerald-400" />
                         <h3 className="text-xs font-extrabold text-emerald-400 uppercase tracking-widest">
-                            Registrar Nuevo Gasto
+                            {t(
+                                'Registrar Nuevo Gasto',
+                                'Log New Expense',
+                                'Registrar Nova Despesa'
+                            )}
                         </h3>
                     </div>
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-zinc-800 text-amber-300">
-                        Moneda: {monedaDestino}
+                        {t('Moneda', 'Currency', 'Moeda')}: {monedaDestino}
                     </span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1">
                         <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">
-                            ¿Qué se pagó?
+                            {t(
+                                '¿Qué se pagó?',
+                                'What was paid?',
+                                'O que foi pago?'
+                            )}
                         </label>
                         <input
                             type="text"
@@ -334,7 +354,7 @@ const GastosYBalancesSection = () => {
 
                     <div className="space-y-1">
                         <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">
-                            Monto ({monedaDestino})
+                            {t('Monto', 'Amount', 'Valor')} ({monedaDestino})
                         </label>
                         <div className="relative">
                             <span className="pointer-events-none select-none text-xs font-bold text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2">
@@ -345,7 +365,7 @@ const GastosYBalancesSection = () => {
                                 inputMode="decimal"
                                 value={montoTexto}
                                 onChange={(e) => setMontoTexto(e.target.value)}
-                                placeholder="Ej: 40.000"
+                                placeholder={t('Ej: 40.000', 'Ex: 40,000', 'Ex: 40.000')}
                                 className="w-full pl-12 pr-3.5 py-2.5 bg-zinc-950 border border-zinc-800 rounded-xl text-white text-xs font-bold focus:outline-none focus:border-emerald-500"
                                 required
                             />
@@ -356,7 +376,7 @@ const GastosYBalancesSection = () => {
                 <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-end">
                     <div className="flex-1 space-y-1">
                         <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider flex items-center gap-1">
-                            <UserCheck className="w-3 h-3 text-emerald-400" /> ¿Quién pagó?
+                            <UserCheck className="w-3 h-3 text-emerald-400" /> {t('¿Quién pagó?', 'Who paid?', 'Quem pagou?')}
                         </label>
                         <select
                             value={pagadoPor}
@@ -380,7 +400,7 @@ const GastosYBalancesSection = () => {
                         type="submit"
                         className="px-5 py-2.5 bg-gradient-to-r from-emerald-500 to-emerald-400 hover:from-emerald-400 hover:to-emerald-300 text-zinc-950 font-black text-xs uppercase tracking-wider rounded-xl shadow-lg shadow-emerald-500/15 transition-all flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
                     >
-                        <PlusCircle className="w-4 h-4 stroke-[2.5]" /> Agregar Gasto
+                        <PlusCircle className="w-4 h-4 stroke-[2.5]" /> {t('Agregar Gasto', 'Add Expense', 'Adicionar Despesa')}
                     </button>
                 </div>
             </form>
@@ -388,8 +408,12 @@ const GastosYBalancesSection = () => {
             {/* 3. LISTA DE GASTOS PAGINADA */}
             <div className="space-y-3">
                 <div className="flex justify-between items-center text-[11px] text-zinc-400 px-1">
-                    <span>Mostrando {gastosPaginaActual.length} de {gastosList.length} registros</span>
-                    <span>Página {paginaActual} de {totalPaginas || 1}</span>
+                    <span>
+                        {t('Mostrando', 'Showing', 'Mostrando')} {gastosPaginaActual.length} {t('de', 'of', 'de')} {gastosList.length} {t('registros', 'records', 'registros')}
+                    </span>
+                    <span>
+                        {t('Página', 'Page', 'Página')} {paginaActual} {t('de', 'of', 'de')} {totalPaginas || 1}
+                    </span>
                 </div>
 
                 <div className="space-y-2.5">
@@ -420,7 +444,7 @@ const GastosYBalancesSection = () => {
                                             {gasto.descripcion}
                                         </p>
                                         <p className="text-[11px] text-zinc-400 truncate">
-                                            Pagó <span className="text-zinc-200 font-semibold">{pagador.nombreMostrado}</span>
+                                            {t('Pagó', 'Paid by', 'Pagou')} <span className="text-zinc-200 font-semibold">{pagador.nombreMostrado}</span>
                                         </p>
                                     </div>
                                 </div>
@@ -438,7 +462,7 @@ const GastosYBalancesSection = () => {
                                             type="button"
                                             disabled={Boolean(eliminandoClave)}
                                             onClick={() => setConfirmandoClave(claveUnica)}
-                                            title="Eliminar gasto"
+                                            title={t('Eliminar gasto', 'Delete expense', 'Excluir despesa')}
                                             className="p-2 rounded-xl bg-zinc-800/90 hover:bg-rose-500/20 hover:text-rose-300 text-zinc-400 transition-colors cursor-pointer disabled:opacity-40 touch-manipulation"
                                         >
                                             <Trash2 className="w-4 h-4" />
@@ -449,18 +473,22 @@ const GastosYBalancesSection = () => {
                                                 type="button"
                                                 disabled={estaEliminando}
                                                 onClick={() => handleConfirmarEliminar(gasto, claveUnica, indiceGlobal)}
-                                                title="Confirmar eliminación"
+                                                title={t('Confirmar eliminación', 'Confirm deletion', 'Confirmar exclusão')}
                                                 className="px-2.5 py-1.5 rounded-xl bg-rose-500/20 border border-rose-500/40 text-rose-300 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40 touch-manipulation"
                                             >
                                                 <Check className="w-3.5 h-3.5" />
-                                                <span>{estaEliminando ? 'Borrando...' : 'Borrar'}</span>
+                                                <span>
+                                                    {estaEliminando
+                                                        ? t('Borrando...', 'Deleting...', 'Excluindo...')
+                                                        : t('Borrar', 'Delete', 'Excluir')}
+                                                </span>
                                             </button>
 
                                             <button
                                                 type="button"
                                                 disabled={estaEliminando}
                                                 onClick={() => setConfirmandoClave(null)}
-                                                title="Cancelar"
+                                                title={t('Cancelar', 'Cancel', 'Cancelar')}
                                                 className="p-1.5 rounded-xl bg-zinc-800 text-zinc-300 hover:bg-zinc-700 cursor-pointer disabled:opacity-40 touch-manipulation"
                                             >
                                                 <X className="w-4 h-4" />
@@ -474,7 +502,11 @@ const GastosYBalancesSection = () => {
 
                     {gastosList.length === 0 && (
                         <p className="text-center text-xs text-zinc-500 py-6 bg-zinc-900/40 rounded-2xl border border-zinc-800/60">
-                            No hay registros todavía. ¡Cargá el primero arriba!
+                            {t(
+                                'No hay registros todavía. ¡Cargá el primero arriba!',
+                                'No records yet. Add the first one above!',
+                                'Ainda não há registros. Adicione o primeiro acima!'
+                            )}
                         </p>
                     )}
                 </div>
@@ -488,7 +520,7 @@ const GastosYBalancesSection = () => {
                             disabled={paginaActual === 1}
                             className="px-3.5 py-1.5 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 text-white text-xs font-semibold rounded-xl transition-all cursor-pointer"
                         >
-                            Anterior
+                            {t('Anterior', 'Previous', 'Anterior')}
                         </button>
 
                         <span className="text-xs text-emerald-400 font-bold px-2">
@@ -501,7 +533,7 @@ const GastosYBalancesSection = () => {
                             disabled={paginaActual === totalPaginas}
                             className="px-3.5 py-1.5 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 text-white text-xs font-semibold rounded-xl transition-all cursor-pointer"
                         >
-                            Siguiente
+                            {t('Siguiente', 'Next', 'Próximo')}
                         </button>
                     </div>
                 )}
@@ -518,7 +550,7 @@ const GastosYBalancesSection = () => {
                         <div className="flex items-center gap-2 min-w-0">
                             <History className="w-4 h-4 text-amber-400 shrink-0" />
                             <span className="text-xs font-bold text-zinc-200 truncate">
-                                Últimos gastos eliminados ({gastosEliminados.length})
+                                {t('Últimos gastos eliminados', 'Recently deleted expenses', 'Últimas despesas excluídas')} ({gastosEliminados.length})
                             </span>
                         </div>
                         {verEliminados ? (
@@ -531,7 +563,17 @@ const GastosYBalancesSection = () => {
                     {verEliminados && (
                         <div className="px-4 pb-3.5 pt-1 space-y-2 border-t border-zinc-800/70">
                             <p className="text-[11px] text-zinc-500">
-                                Registro compartido de los últimos {gastosEliminados.length} borrados. Si alguno fue por error, podés restaurarlo.
+                                {t(
+                                    'Registro compartido de los últimos',
+                                    'Shared log of the last',
+                                    'Registro compartilhado dos últimos'
+                                )}{' '}
+                                {gastosEliminados.length}{' '}
+                                {t(
+                                    'borrados. Si alguno fue por error, podés restaurarlo.',
+                                    'deleted. If any was by mistake, you can restore it.',
+                                    'excluídos. Se algum foi por engano, você pode restaurá-lo.'
+                                )}
                             </p>
 
                             {gastosEliminados.map((item, idx) => {
@@ -546,14 +588,18 @@ const GastosYBalancesSection = () => {
                                     >
                                         <div className="min-w-0 space-y-0.5">
                                             <p className="text-xs text-zinc-200 leading-snug">
-                                                Se borró <span className="font-bold text-amber-300">"{item.descripcion}"</span> por{' '}
+                                                {t('Se borró', 'Deleted', 'Foi excluído')}{' '}
+                                                <span className="font-bold text-amber-300">"{item.descripcion}"</span>{' '}
+                                                {t('por', 'for', 'por')}{' '}
                                                 <span className="font-bold text-rose-300">
                                                     {simboloDestino}{formatearNumero(item.monto)} {monedaDestino}
                                                 </span>
                                             </p>
                                             <p className="text-[10px] text-zinc-500 truncate">
-                                                Pagó {pagadorOriginal.nombreMostrado}
-                                                {item.eliminadoPor ? ` · Eliminado por ${item.eliminadoPor}` : ''}
+                                                {t('Pagó', 'Paid by', 'Pagou')} {pagadorOriginal.nombreMostrado}
+                                                {item.eliminadoPor
+                                                    ? ` · ${t('Eliminado por', 'Deleted by', 'Excluído por')} ${item.eliminadoPor}`
+                                                    : ''}
                                                 {item.eliminadoEl ? ` (${item.eliminadoEl})` : ''}
                                             </p>
                                         </div>
@@ -562,11 +608,15 @@ const GastosYBalancesSection = () => {
                                             type="button"
                                             disabled={Boolean(restaurandoId)}
                                             onClick={() => handleRestaurarGasto(item, itemKey)}
-                                            title="Restaurar este gasto"
+                                            title={t('Restaurar este gasto', 'Restore this expense', 'Restaurar esta despesa')}
                                             className="shrink-0 px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40 touch-manipulation"
                                         >
                                             <RotateCcw className="w-3 h-3" />
-                                            <span>{estaRestaurando ? 'Restaurando...' : 'Restaurar'}</span>
+                                            <span>
+                                                {estaRestaurando
+                                                    ? t('Restaurando...', 'Restoring...', 'Restaurando...')
+                                                    : t('Restaurar', 'Restore', 'Restaurar')}
+                                            </span>
                                         </button>
                                     </div>
                                 );
