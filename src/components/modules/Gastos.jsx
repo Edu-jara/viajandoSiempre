@@ -62,9 +62,17 @@ const parsearMonto = (valor) => {
 
 const obtenerSimbolo = (codigo) => SIMBOLOS_MONEDA[codigo] || '$';
 
-const formatearNumero = (valor, decimales = 2) => {
+const LOCALES_POR_IDIOMA = {
+    es: 'es-AR',
+    en: 'en-US',
+    pt: 'pt-BR'
+};
+
+const formatearNumero = (valor, decimales = 2, idioma = 'es') => {
     const num = Number(valor || 0);
-    return num.toLocaleString('es-AR', {
+    const locale = LOCALES_POR_IDIOMA[idioma] || idioma || 'es-AR';
+
+    return num.toLocaleString(locale, {
         minimumFractionDigits: Number.isInteger(num) ? 0 : Math.min(decimales, 2),
         maximumFractionDigits: decimales
     });
@@ -78,9 +86,13 @@ const GastosYBalancesSection = () => {
         eliminarGasto,
         restaurarGasto,
         participantes,
-        viajeState
+        viajeState,
+        t
     } = useViaje();
 
+    const tSafe = typeof t === 'function' ? t : (es) => es;
+    const idiomaActual = viajeState?.idioma || 'es';
+    const localeActual = LOCALES_POR_IDIOMA[idiomaActual] || idiomaActual || 'es-AR';
     const monedaDestino = viajeState?.monedaDestino || 'ARS';
     const monedaOrigen = viajeState?.monedaOrigen || 'USD';
     const cotizacionRaw = Number(viajeState?.cotizacion);
@@ -126,11 +138,19 @@ const GastosYBalancesSection = () => {
     const handleAgregarGasto = (e) => {
         e.preventDefault();
         if (!descripcion.trim() || montoNumerico <= 0) {
-            alert('Ingresá una descripción y un monto válido.');
+            alert(
+                tSafe(
+                    'Ingresá una descripción y un monto válido.',
+                    'Enter a valid description and amount.',
+                    'Digite uma descrição e um valor válido.'
+                )
+            );
             return;
         }
 
-        const pagadorFinal = pagadoPor || participantes[0]?.nombre || 'Usuario';
+        const pagadorFinal = pagadoPor || participantes[0]?.nombre || tSafe('Usuario', 'User', 'Usuário');
+
+
 
         agregarGasto({
             id: `gasto_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -138,7 +158,7 @@ const GastosYBalancesSection = () => {
             monto: Number(montoNumerico.toFixed(2)),
             moneda: monedaDestino,
             pagadoPor: pagadorFinal,
-            fecha: new Date().toLocaleDateString('es-AR')
+            fecha: new Date().toLocaleDateString(localeActual)
         });
 
         setDescripcion('');
@@ -156,7 +176,13 @@ const GastosYBalancesSection = () => {
             setVerEliminados(true);
         } catch (error) {
             console.error('Error al eliminar gasto:', error);
-            alert('No se pudo eliminar el gasto. Revisá la conexión.');
+            alert(
+                t(
+                    'No se pudo eliminar el gasto. Revisá la conexión.',
+                    'Could not delete the expense. Check your connection.',
+                    'Não foi possível excluir a despesa. Verifique a conexão.'
+                )
+            );
         } finally {
             setEliminandoClave(null);
         }
@@ -171,7 +197,13 @@ const GastosYBalancesSection = () => {
             setPaginaActual(1);
         } catch (error) {
             console.error('Error al restaurar gasto:', error);
-            alert('No se pudo restaurar el gasto. Revisá la conexión.');
+            alert(
+                t(
+                    'No se pudo restaurar el gasto. Revisá la conexión.',
+                    'Could not restore the expense. Check your connection.',
+                    'Não foi possível restaurar a despesa. Verifique a conexão.'
+                )
+            );
         } finally {
             setRestaurandoId(null);
         }
@@ -179,8 +211,13 @@ const GastosYBalancesSection = () => {
 
     // Helper para cruzar datos del pagador
     const obtenerDatosPagador = (nombrePagador) => {
-        if (!nombrePagador) return { nombreMostrado: 'Sin asignar', foto: '', inicial: '?' };
-
+        if (!nombrePagador) {
+            return {
+                nombreMostrado: tSafe('Sin asignar', 'Unassigned', 'Não atribuído'),
+                foto: '',
+                inicial: '?'
+            };
+        }
         const termino = nombrePagador.trim().toLowerCase();
         const encontrado = participantes.find((p) => {
             const nombre = (p.nombre || '').trim().toLowerCase();
@@ -225,7 +262,7 @@ const GastosYBalancesSection = () => {
                 <div className="flex items-center gap-2 overflow-x-auto py-1 px-1">
                     {participantes.map((p, idx) => {
                         const inicial = (p.apodo || p.nombre || 'U').charAt(0).toUpperCase();
-                        const nombreMostrar = p.apodo || p.nombre || 'Integrante';
+                        const nombreMostrar = p.apodo || p.nombre || t('Integrante', 'Member', 'Integrante');
 
                         return (
                             <div key={p.id || idx} className="flex flex-col items-center gap-1 shrink-0" title={nombreMostrar}>
@@ -256,8 +293,12 @@ const GastosYBalancesSection = () => {
                 </div>
 
                 <div className="shrink-0 pl-3 border-l border-zinc-800 text-right">
-                    <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block">Grupo</span>
-                    <span className="text-xs font-black text-emerald-400">{participantes.length} pers.</span>
+                    <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block">
+                        {t('Grupo', 'Group', 'Grupo')}
+                    </span>
+                    <span className="text-xs font-black text-emerald-400">
+                        {participantes.length} {t('pers.', 'ppl.', 'pes.')}
+                    </span>
                 </div>
             </div>
 
@@ -346,7 +387,7 @@ const GastosYBalancesSection = () => {
                             type="text"
                             value={descripcion}
                             onChange={(e) => setDescripcion(e.target.value)}
-                            placeholder="Ej: Cena, Nafta, Hotel..."
+                            placeholder={tSafe('Ej: Cena, Nafta, Hotel...', 'Ex: Dinner, Gas, Hotel...', 'Ex: Jantar, Combustível, Hotel...')}
                             className="w-full px-3.5 py-2.5 bg-zinc-950 border border-zinc-800 rounded-xl text-white text-xs font-medium focus:outline-none focus:border-emerald-500"
                             required
                         />
